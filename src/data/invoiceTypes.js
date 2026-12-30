@@ -1,5 +1,14 @@
 import { todayString } from './dates.js';
 
+// What is still to be paid; 0 once settled
+export const getInvoiceBalance = (invoice) => {
+  const balance = Math.round(((invoice.total || 0) - (invoice.amountPaid || 0)) * 100) / 100;
+  return Math.max(0, balance);
+};
+
+export const isOverdue = (invoice) =>
+  !!invoice.dueDate && invoice.dueDate < todayString() && getInvoiceBalance(invoice) > 0;
+
 // "INV-0001"
 export const getInvoiceRef = (type, invoice) =>
   `${INVOICE_TYPES[type].prefix}-${invoice.number || invoice.id.slice(-4)}`;

@@ -4,26 +4,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { formatAmount, formatExact } from '../data/format';
 import { colors } from '../theme/colors';
 
 // Building blocks shared by the main screens, so they all read the same way:
 // one headline figure, what you can do, then the details in sections.
 // Colour is only used for meaning: green is good, red needs attention.
 
-// Whole numbers, with a proper minus sign
-export const formatAmount = (n) => {
-  const rounded = Math.round(n || 0);
-  return (rounded < 0 ? '−' : '') + Math.abs(rounded).toLocaleString();
-};
-
-// For invoices, where every paisa matters: 1,500 or 1,500.50
-export const formatExact = (n) => {
-  const rounded = Math.round((n || 0) * 100) / 100;
-  return (rounded < 0 ? '−' : '') + Math.abs(rounded).toLocaleString(undefined, {
-    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-};
+export { formatAmount, formatExact };
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
 

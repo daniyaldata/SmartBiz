@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View } from 'react-native';
+import { View, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -10,7 +10,9 @@ import { getPartyBalance } from '../data/accounting';
 import { formatDay } from '../data/dates';
 import { INVOICE_TYPES } from '../data/invoiceTypes';
 import { PARTY_TYPES } from '../data/partyTypes';
+import { getReminderText, toWhatsAppNumber } from '../data/reminders';
 import { getPartyStatement } from '../data/statements';
+import { openWhatsApp } from './whatsApp';
 
 export default function PartyDetail({ type, route, navigation }) {
   const kind    = PARTY_TYPES[type];
@@ -41,6 +43,14 @@ export default function PartyDetail({ type, route, navigation }) {
     .filter(i => i[invoice.partyId] === partyId && getInvoiceBalance(i) > 0);
   const overdue = unpaid.filter(isOverdue);
   const open = (name, params) => navigation.navigate(name, { businessId, ...params });
+
+  const handleRemind = async () => {
+    try {
+      await openWhatsApp(getReminderText(biz, partyId), toWhatsAppNumber(party.phone, biz.meta?.currency));
+    } catch {
+      Alert.alert('Could not open WhatsApp', 'Please try again.');
+    }
+  };
 
   return (
     <SafeAreaView style={screen.container}>
@@ -77,6 +87,13 @@ export default function PartyDetail({ type, route, navigation }) {
                 onPress: () => open('TransactionForm', {
                   defaultType: invoice.moneyType, [invoice.prefillParty]: partyId,
                 }),
+              },
+              type === 'customer' && balance > 0 && {
+                label: 'Remind', icon: 'logo-whatsapp', onPress: handleRemind,
+              },
+              {
+                label: 'Statement', icon: 'share-outline',
+                onPress: () => open('Statement', { type, partyId }),
               },
             ]} />
             {party.phone || party.email || party.address ? (

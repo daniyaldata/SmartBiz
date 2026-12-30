@@ -98,7 +98,13 @@ export default function PartyForm({ type, route, navigation }) {
           <Field label="Full name" placeholder="Optional" {...bind('fullName')} />
         </FormCard>
         <FormCard title="Contact">
-          <Field label="Phone" placeholder="03XX-XXXXXXX" keyboardType="phone-pad" {...bind('phone')} />
+          <Field
+            label="Phone"
+            placeholder="03XX-XXXXXXX"
+            keyboardType="phone-pad"
+            hint={type === 'customer' ? 'Used for WhatsApp reminders. Start with + and the country code if they are abroad.' : null}
+            {...bind('phone')}
+          />
           <Field label="Email" placeholder="Optional" keyboardType="email-address" autoCapitalize="none" {...bind('email')} />
           <Field label="Address" placeholder="Optional" multiline {...bind('address')} />
         </FormCard>
