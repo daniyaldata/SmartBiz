@@ -21,6 +21,12 @@
     "plugins": [
       "@react-native-community/datetimepicker",
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock SmartBiz with Face ID."
+        }
+      ],
       "expo-sqlite",
       "expo-sharing",
       "expo-status-bar",

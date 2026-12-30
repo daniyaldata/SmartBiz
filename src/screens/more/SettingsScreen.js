@@ -4,11 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScreenHeader, screen } from '../../components/ScreenParts';
 import { Choices, Field, FormCard, FormScroll } from '../../components/FormParts';
 import { loadBusiness, saveBusiness } from '../../data/BusinessStore';
+import { orAlert } from '../../components/orAlert';
 import { CheckRow } from '../../components/PricingFields';
 import { CURRENCIES } from '../../data/currencies';
 import { getTaxSettings, parseRates } from '../../data/pricing';
 import { colors } from '../../theme/colors';
-import * as SecureStore from 'expo-secure-store';
+import { appPin } from '../../data/appPin';
 import PinLockScreen from '../PinLockScreen';
 
 export default function SettingsScreen({ route, navigation }) {
@@ -19,8 +20,8 @@ export default function SettingsScreen({ route, navigation }) {
   const [currency, setCurrency] = useState('PKR');
   const [tax, setTax] = useState(getTaxSettings());
   const [ratesText, setRatesText] = useState('');
-  const [pinEnabled, setPinEnabled] = useState(false);
-  const [showPinSetup, setShowPinSetup] = useState(false);
+  const [pinEnabled, setPinEnabled] = useState(appPin.isOn());
+  const [pinScreen, setPinScreen] = useState(null); // 'setup', or 'unlock' to turn it off
 
   useEffect(() => {
     loadBusiness(businessId).then(b => {
@@ -32,40 +33,18 @@ export default function SettingsScreen({ route, navigation }) {
     });
   }, [businessId]);
 
-  useEffect(() => {
-    SecureStore.getItemAsync('smartbiz_pin_enabled').then(val => {
-      setPinEnabled(val === 'true');
-    });
-  }, []);
-
-  const handleTogglePin = async () => {
-    if (pinEnabled) {
-      Alert.alert(
-        'Disable PIN Lock',
-        'Are you sure you want to remove the PIN?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove PIN',
-            style: 'destructive',
-            onPress: async () => {
-              await SecureStore.deleteItemAsync('smartbiz_pin');
-              await SecureStore.deleteItemAsync('smartbiz_pin_enabled');
-              setPinEnabled(false);
-            },
-          },
-        ]
-      );
-    } else {
-      setShowPinSetup(true);
-    }
-  };
+  const closePinScreen = () => setPinScreen(null);
 
   const handlePinSetupComplete = () => {
-    setShowPinSetup(false);
+    closePinScreen();
     setPinEnabled(true);
-    Alert.alert('PIN enabled', 'SmartBiz is now protected with a PIN.');
   };
+
+  const handlePinRemove = orAlert(async () => {
+    closePinScreen();
+    await appPin.remove();
+    setPinEnabled(false);
+  });
 
   const handleSave = async () => {
     const rates = parseRates(ratesText);
@@ -147,18 +126,29 @@ export default function SettingsScreen({ route, navigation }) {
 
         <FormCard title="Security">
           <CheckRow
-            label={pinEnabled ? 'PIN lock is on. Tap to remove it.' : 'Lock the app with a 4-digit PIN'}
+            label="Lock the app with a 4-digit PIN"
             checked={pinEnabled}
-            onPress={handleTogglePin}
+            onPress={() => setPinScreen(pinEnabled ? 'unlock' : 'setup')}
           />
+          <Text style={styles.note}>
+            {pinEnabled
+              ? 'Asked for when you open the app, and after a minute away from it. If you forget it, use your phone\'s own lock.'
+              : 'Keeps your records private if someone else uses your phone.'}
+          </Text>
         </FormCard>
 
         <Text style={[styles.note, { textAlign: 'center' }]}>SmartBiz · v1.0</Text>
       </FormScroll>
 
-      {showPinSetup ? (
-        <Modal visible animationType="slide" onRequestClose={() => setShowPinSetup(false)}>
-          <PinLockScreen mode="setup" onSetupComplete={handlePinSetupComplete} />
+      {pinScreen ? (
+        <Modal visible animationType="slide" onRequestClose={closePinScreen}>
+          <PinLockScreen
+            mode={pinScreen}
+            title="Turn off the PIN"
+            onSetupComplete={handlePinSetupComplete}
+            onUnlock={handlePinRemove}
+            onCancel={closePinScreen}
+          />
         </Modal>
       ) : null}
     </SafeAreaView>

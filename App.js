@@ -3,13 +3,13 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import * as SecureStore from 'expo-secure-store';
 
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import BusinessListScreen from './src/screens/BusinessListScreen';
 import CreateBusinessScreen from './src/screens/CreateBusinessScreen';
 import AppNavigator from './src/navigation/AppNavigator';
-import PinLockScreen from './src/screens/PinLockScreen';
+import AppLock from './src/components/AppLock';
+import { appPin } from './src/data/appPin';
 import { getBusinessIndex } from './src/data/BusinessStore';
 
 const Stack = createStackNavigator();
@@ -75,7 +75,7 @@ function SplashContent({ error, onRetry }) {
 }
 
 export default function App() {
-  const [appState, setAppState] = useState('loading'); // 'loading' | 'failed' | 'locked' | 'ready'
+  const [appState, setAppState] = useState('loading'); // 'loading' | 'failed' | 'ready'
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [initialRoute, setInitialRoute] = useState('Onboarding');
@@ -88,22 +88,13 @@ export default function App() {
         // introduction must not be shown, as if there were no businesses.
         const businesses = await getBusinessIndex();
         setInitialRoute(businesses.length > 0 ? 'BusinessList' : 'Onboarding');
+        // iPhones keep the PIN when an app is deleted. After installing it again
+        // there is nothing to protect, and the PIN may be forgotten.
+        if (await appPin.load() && !businesses.length) await appPin.remove();
+        setAppState('ready');
       } catch (e) {
         setError(e.message || 'Please try again.');
         setAppState('failed');
-        return;
-      }
-      try {
-        const pinEnabled = await SecureStore.getItemAsync('smartbiz_pin_enabled');
-
-        // If PIN is enabled, show lock screen before the app
-        if (pinEnabled === 'true') {
-          setAppState('locked');
-        } else {
-          setAppState('ready');
-        }
-      } catch (e) {
-        setAppState('ready');
       }
     }, attempt ? 0 : 2000);
 
@@ -122,32 +113,22 @@ export default function App() {
     );
   }
 
-  // PIN lock screen — shown after splash, before the app
-  if (appState === 'locked') {
-    return (
-      <SafeAreaProvider>
-        <PinLockScreen
-          mode="unlock"
-          onUnlock={() => setAppState('ready')}
-        />
-      </SafeAreaProvider>
-    );
-  }
-
   // Normal app
   return (
     <SafeAreaProvider>
-      <NavigationContainer>
-        <Stack.Navigator
-          screenOptions={{ headerShown: false }}
-          initialRouteName={initialRoute}
-        >
-          <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-          <Stack.Screen name="BusinessList" component={BusinessListScreen} />
-          <Stack.Screen name="CreateBusiness" component={CreateBusinessScreen} />
-          <Stack.Screen name="Main" component={AppNavigator} />
-        </Stack.Navigator>
-      </NavigationContainer>
+      <AppLock>
+        <NavigationContainer>
+          <Stack.Navigator
+            screenOptions={{ headerShown: false }}
+            initialRouteName={initialRoute}
+          >
+            <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+            <Stack.Screen name="BusinessList" component={BusinessListScreen} />
+            <Stack.Screen name="CreateBusiness" component={CreateBusinessScreen} />
+            <Stack.Screen name="Main" component={AppNavigator} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </AppLock>
     </SafeAreaProvider>
   );
 }

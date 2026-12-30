@@ -4,23 +4,23 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import PasswordSheet from './PasswordSheet';
 import { getBusinessIndex, saveBusiness } from '../data/BusinessStore';
-import { decrypt } from '../data/backupCipher';
-import { getKey, sha256 } from '../data/backupKey';
+import { backups } from '../data/backups';
+
+const PROBLEMS = {
+  password: ['Could not open this backup', 'The password is wrong, or the file is damaged. Check your password and try again.'],
+  damaged:  ['Damaged backup', 'This file was changed or damaged, so it can\'t be restored.'],
+  newer:    ['Update SmartBiz', 'This backup was made by a newer version of the app.'],
+};
 
 const readBackup = async (file, password) => {
-  const encrypted = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 });
-  let payload;
+  const text = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 });
   try {
-    payload = JSON.parse(decrypt(encrypted, await getKey(password)));
-  } catch {
-    Alert.alert('Wrong password', 'Could not open this backup. Check your password and try again.');
+    return await backups.read(text, password);
+  } catch (e) {
+    if (!PROBLEMS[e.reason]) throw e;
+    Alert.alert(...PROBLEMS[e.reason]);
     return null;
   }
-  if (await sha256(payload.data) !== payload.checksum) {
-    Alert.alert('Damaged backup', 'This file was changed or damaged, so it can\'t be restored.');
-    return null;
-  }
-  return JSON.parse(payload.data);
 };
 
 // Restores a business from a backup file. Render the returned sheet, and call
