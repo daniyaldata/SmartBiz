@@ -37,7 +37,7 @@ const sections = [
       route: 'Statistics',
     },
     {
-      label: 'Income & Expense Accounts',
+      label: 'Chart of Accounts',
       icon: 'trending-up-outline',
       color: '#10B981',
       bg: '#ECFDF5',

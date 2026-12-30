@@ -13,31 +13,11 @@ import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import {
   getBusinessIndex, saveBusiness, saveBusinessIndex,
 } from '../data/BusinessStore';
+import { decrypt } from '../data/backupCipher';
 import { colors } from '../theme/colors';
 
-// ─── Decryption ───────────────────────────────────────────────────────────────
-// Same logic as BackupRestoreScreen — derives SHA-256 key from password,
-// reverses the XOR cipher, then decodes from base64 back to UTF-8 string.
-
-const decrypt = async (hex, password) => {
-  const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, password);
-  const keyLen = key.length;
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        const chars = new Array(hex.length / 2);
-        for (let i = 0; i < hex.length; i += 2) {
-          chars[i / 2] = String.fromCharCode(
-            parseInt(hex.substr(i, 2), 16) ^ key.charCodeAt((i / 2) % keyLen)
-          );
-        }
-        resolve(decodeURIComponent(escape(atob(chars.join('')))));
-      } catch (e) {
-        reject(e);
-      }
-    }, 0);
-  });
-};
+// The password itself is never stored: its SHA-256 hash is the key
+const getKey = (password) => digestStringAsync(CryptoDigestAlgorithm.SHA256, password);
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -117,7 +97,7 @@ export default function BusinessListScreen({ navigation }) {
 
       // Attempt decryption — throws if password is wrong or file is corrupted
       try {
-        const decrypted = await decrypt(encrypted, password);
+        const decrypted = decrypt(encrypted, await getKey(password));
         payload = JSON.parse(decrypted);
       } catch {
         Alert.alert('Wrong password', 'Could not decrypt this backup. Check your password and try again.');

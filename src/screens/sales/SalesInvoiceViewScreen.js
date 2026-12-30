@@ -8,9 +8,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness,
-  getInvoiceStatus, generateId, applySalesInvoiceToInventory,
+  getInvoiceStatus, generateId,
 } from '../../data/BusinessStore';
 import { generateInvoicePdf } from '../../data/PdfGenerator';
+import { nextNumber } from '../../data/accounting';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 const STATUS = {
@@ -52,25 +54,16 @@ export default function SalesInvoiceViewScreen({ route, navigation }) {
     const cloned = {
       ...invoice,
       id: generateId(),
-      number: String(
-        (biz.salesInvoices?.length || 0) + 1
-      ).padStart(4, '0'),
+      number: nextNumber(biz.salesInvoices),
       amountPaid: 0,
-      date: new Date().toISOString().split('T')[0],
+      date: todayString(),
       dueDate: '',
       createdAt: new Date().toISOString(),
     };
-    
-    const bizWithClone = {
-  ...biz,
-  salesInvoices: [...biz.salesInvoices, cloned],
-};
-const updated = {
-  ...bizWithClone,
-  items: applySalesInvoiceToInventory(bizWithClone, cloned),
-};
-await saveBusiness(updated);
-loadBusiness(businessId).then(setBiz);
+    setBiz(await saveBusiness({
+      ...biz,
+      salesInvoices: [...biz.salesInvoices, cloned],
+    }));
     Alert.alert('Cloned!', `Invoice INV-${cloned.number} created.`);
     navigation.replace('SalesInvoiceView', {
       businessId, invoiceId: cloned.id,

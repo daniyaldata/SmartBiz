@@ -26,13 +26,13 @@ export default function SupplierLedgerScreen({ route, navigation }) {
   const rawTxns = [
 
     // Opening balance — we owed this before SmartBiz setup
-    ...((supplier?.openingBalance || 0) > 0 ? [{
+    ...(supplier?.openingBalance ? [{
       id: 'ob',
       date: supplier.createdAt || biz.meta?.createdAt || new Date().toISOString(),
       description: 'Opening Balance',
       type: 'opening',
-      debit:  0,
-      credit: supplier.openingBalance,
+      debit:  Math.max(-supplier.openingBalance, 0),
+      credit: Math.max(supplier.openingBalance, 0),
       _isOpening: true,
     }] : []),
 
@@ -62,6 +62,23 @@ export default function SupplierLedgerScreen({ route, navigation }) {
         type:        'payment',
         debit:       t.amount || 0,
         credit:      0,
+        ref:         t.reference || null,
+      })),
+
+    // Receipts from the supplier (refunds)
+    ...(biz.transactions || [])
+      .filter(t =>
+        t.transactionType === 'receipt' &&
+        t.partyId === supplierId &&
+        t.partyType === 'supplier'
+      )
+      .map(t => ({
+        id:          t.id,
+        date:        t.date,
+        description: `Refund${t.reference ? ' — Ref: ' + t.reference : ''}`,
+        type:        'refund',
+        debit:       0,
+        credit:      t.amount || 0,
         ref:         t.reference || null,
       })),
 

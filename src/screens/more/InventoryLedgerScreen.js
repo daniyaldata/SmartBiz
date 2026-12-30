@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness } from '../../data/BusinessStore';
+import { getItemLedger } from '../../data/inventoryCost';
 import { colors } from '../../theme/colors';
 
 export default function InventoryLedgerScreen({ route, navigation }) {
@@ -31,203 +32,14 @@ export default function InventoryLedgerScreen({ route, navigation }) {
 
   const cur = biz.meta?.currency || 'PKR';
 
-  // ── Build all movements ──────────────────────────────────────────────────
-
-  const rawTxns = [];
-
-  // 1. Opening stock — treated as first purchase entry
-  if ((item.openingStock || 0) > 0) {
-    const openingRate  = item.openingStockRate || item.costPrice || 0;
-    const openingValue = (item.openingStock || 0) * openingRate;
-    rawTxns.push({
-      id:        'opening',
-      date:      item.createdAt || biz.meta?.createdAt || new Date().toISOString(),
-      type:      'opening',
-      description: 'Opening Stock',
-      party:     'Opening balance',
-      ref:       null,
-      qtyIn:     item.openingStock,
-      qtyOut:    0,
-      unitCost:  openingRate,
-      lineValue: openingValue,
-      _isOpening: true,
-    });
-  }
-
-  // 2. Purchase invoices — stock IN
-  (biz.purchaseInvoices || []).forEach(inv => {
-    (inv.lines || []).forEach((line, lineIdx) => {
-      const nameMatch = line.description?.toLowerCase().trim() ===
-        item.name?.toLowerCase().trim();
-      const idMatch   = line.itemId === itemId;
-      if (!nameMatch && !idMatch) return;
-
-      const qty  = parseFloat(line.qty)  || 0;
-      const rate = parseFloat(line.rate) || 0;
-      if (qty <= 0) return;
-
-      rawTxns.push({
-        id:          `pi_${inv.id}_${lineIdx}`,
-        date:        inv.date,
-        type:        'purchase',
-        description: `Purchase — BILL-${inv.number || inv.id.slice(-4)}`,
-        party:       inv.supplierName || 'Supplier',
-        ref:         `BILL-${inv.number || inv.id.slice(-4)}`,
-        qtyIn:       qty,
-        qtyOut:      0,
-        unitCost:    rate,
-        lineValue:   qty * rate,
-      });
-    });
-  });
-
-  // 3. Sales invoices — stock OUT
-  (biz.salesInvoices || []).forEach(inv => {
-    (inv.lines || []).forEach((line, lineIdx) => {
-      const nameMatch = line.description?.toLowerCase().trim() ===
-        item.name?.toLowerCase().trim();
-      const idMatch   = line.itemId === itemId;
-      if (!nameMatch && !idMatch) return;
-
-      const qty  = parseFloat(line.qty)  || 0;
-      const rate = parseFloat(line.rate) || 0;
-      if (qty <= 0) return;
-
-      rawTxns.push({
-        id:          `si_${inv.id}_${lineIdx}`,
-        date:        inv.date,
-        type:        'sale',
-        description: `Sale — INV-${inv.number || inv.id.slice(-4)}`,
-        party:       inv.customerName || 'Customer',
-        ref:         `INV-${inv.number || inv.id.slice(-4)}`,
-        qtyIn:       0,
-        qtyOut:      qty,
-        saleRate:    rate,
-        lineValue:   0, // calculated below using avg cost at time of sale
-      });
-    });
-  });
-
-  // 4. Inventory write-offs — stock OUT
-  (biz.inventoryWriteOffs || [])
-    .filter(w => w.itemId === itemId)
-    .forEach(w => {
-      rawTxns.push({
-        id:          `wo_${w.id}`,
-        date:        w.date,
-        type:        'writeoff',
-        description: 'Write-off',
-        party:       w.reason || 'Write-off',
-        ref:         null,
-        qtyIn:       0,
-        qtyOut:      w.qty || 0,
-        unitCost:    w.costPrice || 0,
-        lineValue:   w.amount || 0,
-      });
-    });
-
-  // 5. Journal entries affecting this inventory item
-  (biz.journalEntries || []).forEach(je => {
-    (je.lines || []).forEach((line, lineIdx) => {
-      if (line.accountCategory !== 'inventory') return;
-      if (line.accountId !== itemId) return;
-
-      const qty    = parseFloat(line.qty) || 0;
-      const debit  = line.debit  || 0;
-      const credit = line.credit || 0;
-
-      if (qty > 0) {
-        // Stock movement
-        rawTxns.push({
-          id:          `je_${je.id}_${lineIdx}`,
-          date:        je.date,
-          type:        debit > 0 ? 'journal_in' : 'journal_out',
-          description: `Journal — ${je.description}`,
-          party:       'Journal entry',
-          ref:         null,
-          qtyIn:       debit  > 0 ? qty : 0,
-          qtyOut:      credit > 0 ? qty : 0,
-          unitCost:    debit  > 0 ? (debit / qty)  : 0,
-          lineValue:   debit  > 0 ? debit : credit,
-          _isCostAdj:  false,
-        });
-      } else if (debit > 0 || credit > 0) {
-        // Cost adjustment only — no stock change
-        rawTxns.push({
-          id:          `je_${je.id}_${lineIdx}`,
-          date:        je.date,
-          type:        'cost_adj',
-          description: `Journal — ${je.description}`,
-          party:       'Cost adjustment',
-          ref:         null,
-          qtyIn:       0,
-          qtyOut:      0,
-          unitCost:    0,
-          lineValue:   debit > 0 ? debit : -credit,
-          _isCostAdj:  true,
-        });
-      }
-    });
-  });
-
-  // ── Sort chronologically (opening always first) ──────────────────────────
-
-  rawTxns.sort((a, b) => {
-    if (a._isOpening) return -1;
-    if (b._isOpening) return 1;
-    return new Date(a.date) - new Date(b.date);
-  });
-
-  // ── Calculate running qty and weighted average cost ──────────────────────
-  // This is the correct perpetual weighted average method:
-  // After every stock-in: new avg cost = (old value + new value) / new qty
-  // After every stock-out: avg cost stays the same, value decreases
-  // After cost adjustment: new avg cost = new value / current qty
-
-  let runningQty   = 0;
-  let runningValue = 0; // total inventory value at avg cost
-
-  const txns = rawTxns.map(t => {
-    if (t.type === 'opening' || t.type === 'purchase' || t.type === 'journal_in') {
-      // Stock IN — update qty and value, recalculate avg cost
-      runningQty   += t.qtyIn;
-      runningValue += t.lineValue;
-    } else if (t.type === 'sale' || t.type === 'writeoff' || t.type === 'journal_out') {
-      // Stock OUT — use current avg cost for COGS
-      const currentAvg = runningQty > 0 ? runningValue / runningQty : 0;
-      const costOfSale = t.qtyOut * currentAvg;
-      runningQty   -= t.qtyOut;
-      runningValue -= costOfSale;
-      if (runningValue < 0) runningValue = 0;
-      // Store the avg cost used for this sale
-      t = { ...t, unitCost: currentAvg, lineValue: costOfSale };
-    } else if (t.type === 'cost_adj') {
-      // Cost adjustment — no qty change, update value only
-      runningValue += t.lineValue;
-      if (runningValue < 0) runningValue = 0;
-    }
-
-    const avgCost = runningQty > 0
-      ? runningValue / runningQty
-      : 0;
-
-    return {
-      ...t,
-      runningQty,
-      runningValue: Math.max(0, runningValue),
-      avgCost,
-    };
-  });
+  const { entries: txns, avgCost: currentAvgCost } = getItemLedger(biz, item);
 
   // ── Summary values ────────────────────────────────────────────────────────
   // Use item.stock as authoritative (updated by all transaction paths)
-  // Use last calculated avg cost from ledger for valuation
   const currentStock   = item.stock ?? 0;
   const isNegative     = currentStock < 0;
   const isToOrder      = currentStock <= 0;
-  const lastEntry      = txns[txns.length - 1];
-  const currentAvgCost = lastEntry?.avgCost || 0;
-  const stockValue     = currentStock * currentAvgCost;
+  const stockValue     = Math.max(0, currentStock * currentAvgCost);
 
   // User-set default rates (never auto-changed)
   const salePrice     = item.salePrice     || 0;

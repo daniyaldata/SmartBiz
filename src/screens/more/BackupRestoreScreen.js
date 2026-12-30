@@ -15,54 +15,12 @@ import {
   loadBusiness, saveBusiness,
   getBusinessIndex, saveBusinessIndex,
 } from '../../data/BusinessStore';
+import { encrypt, decrypt } from '../../data/backupCipher';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
-// ─── Encryption ──────────────────────────────────────────────────────────────
-// Password is hashed with SHA-256 to derive a 64-char key.
-// Each character of the base64-encoded payload is XOR'd against the cycling key.
-// The loop runs inside setTimeout(0) to yield the UI thread before starting,
-// which prevents the loading indicator from freezing on iOS.
-
-const encrypt = async (text, password) => {
-  const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, password);
-  const b64 = btoa(unescape(encodeURIComponent(text)));
-  const keyLen = key.length;
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      const out = new Array(b64.length);
-      for (let i = 0; i < b64.length; i++) {
-        out[i] = (b64.charCodeAt(i) ^ key.charCodeAt(i % keyLen))
-          .toString(16).padStart(2, '0');
-      }
-      resolve(out.join(''));
-    }, 0);
-  });
-};
-
-// ─── Decryption ──────────────────────────────────────────────────────────────
-// Derives the same key from the password, reverses the XOR operation,
-// then decodes from base64 back to the original UTF-8 string.
-// Rejects if the output cannot be decoded — signals a wrong password.
-
-const decrypt = async (hex, password) => {
-  const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, password);
-  const keyLen = key.length;
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        const chars = new Array(hex.length / 2);
-        for (let i = 0; i < hex.length; i += 2) {
-          chars[i / 2] = String.fromCharCode(
-            parseInt(hex.substr(i, 2), 16) ^ key.charCodeAt((i / 2) % keyLen)
-          );
-        }
-        resolve(decodeURIComponent(escape(atob(chars.join('')))));
-      } catch (e) {
-        reject(e);
-      }
-    }, 0);
-  });
-};
+// The password itself is never stored: its SHA-256 hash is the key
+const getKey = (password) => digestStringAsync(CryptoDigestAlgorithm.SHA256, password);
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -129,10 +87,10 @@ export default function BackupRestoreScreen({ route, navigation }) {
       });
 
       // Encrypt the payload using the password-derived XOR cipher
-      const encrypted = await encrypt(payload, password);
+      const encrypted = encrypt(payload, await getKey(password));
 
       const fileName = `${(biz.meta?.name || 'backup').replace(/\s+/g, '_')}_${
-        new Date().toISOString().split('T')[0]
+        todayString()
       }.smartbiz`;
 
       // Write encrypted content to device cache as a .smartbiz file
@@ -202,7 +160,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
 
       // Attempt decryption — failure here means wrong password or corrupted file
       try {
-        const decrypted = await decrypt(encrypted, password);
+        const decrypted = decrypt(encrypted, await getKey(password));
         payload = JSON.parse(decrypted);
       } catch {
         Alert.alert('Wrong password', 'Could not decrypt this backup. Check your password and try again.');
