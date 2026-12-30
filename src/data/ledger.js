@@ -368,12 +368,19 @@ const CONTROL_ACCOUNTS = {
   inventory: 'Inventory',
 };
 
+// The usual order: what you own, what you owe, equity, income, then costs
+const TRIAL_ORDER = [
+  'bank', 'customer', 'inventory', 'supplier', 'capital', 'openingEquity', 'suspense',
+  'sales', 'income', 'cogs', 'expense',
+];
+
 const getTrialBalance = (postings, asOf) => {
   const rows = balancesByAccount(
     postings.filter(p => p.date <= asOf).map(p => (CONTROL_ACCOUNTS[p.kind]
       ? { ...p, id: p.kind, name: CONTROL_ACCOUNTS[p.kind] } : p))
   )
     .filter(isMaterial)
+    .sort((a, b) => TRIAL_ORDER.indexOf(a.kind) - TRIAL_ORDER.indexOf(b.kind))
     .map(a => ({ name: a.name, debit: Math.max(a.amount, 0), credit: Math.max(-a.amount, 0) }));
   return {
     rows,
