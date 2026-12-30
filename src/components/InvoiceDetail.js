@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   ActionBar, EmptyState, Headline, Row, ScreenHeader, Section, formatExact, screen,
 } from './ScreenParts';
-import { PricingSummary, getLineNote } from './PricingFields';
+import DocumentItems from './DocumentItems';
 import {
   loadBusiness, saveBusiness, generateId, getInvoiceBalance, isFullyReturned, isOverdue,
 } from '../data/BusinessStore';
@@ -132,22 +132,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
           {invoice.dueDate ? <Row label="Due date" value={formatDay(invoice.dueDate)} /> : null}
         </Section>
 
-        <Section title="Items">
-          {(invoice.lines || []).map((line, i) => {
-            const qty  = parseFloat(line.qty) || 0;
-            const rate = parseFloat(line.rate) || 0;
-            const note = getLineNote(biz, line);
-            return (
-              <Row
-                key={i}
-                label={line.description}
-                sub={`${qty} × ${formatExact(rate)}${note ? ` · ${note}` : ''}`}
-                value={formatExact(qty * rate)}
-              />
-            );
-          })}
-          <PricingSummary biz={biz} doc={invoice} />
-        </Section>
+        <DocumentItems biz={biz} doc={invoice} />
 
         {returns.length ? (
           <Section title="Returns">

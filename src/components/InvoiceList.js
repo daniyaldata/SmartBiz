@@ -1,15 +1,13 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import { View, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
 import {
-  Badge, EmptyState, Headline, ScreenHeader, Tabs, formatExact, screen,
+  EmptyState, Headline, ListCard, NewButton, ScreenHeader, Tabs, formatExact, screen,
 } from './ScreenParts';
 import { getInvoiceBadge, getInvoiceBalance, isOverdue, loadBusiness } from '../data/BusinessStore';
 import { formatDay } from '../data/dates';
 import { INVOICE_TYPES, getInvoiceRef } from '../data/invoiceTypes';
-import { colors } from '../theme/colors';
 
 const FILTERS = [
   { id: 'all',    label: 'All' },
@@ -47,7 +45,7 @@ export default function InvoiceList({ type, route, navigation }) {
       <FlatList
         data={shown}
         keyExtractor={i => i.id}
-        contentContainerStyle={[screen.content, styles.list]}
+        contentContainerStyle={screen.listContent}
         ListHeaderComponent={invoices.length ? (
           <Headline
             label={kind.owedLabel}
@@ -70,60 +68,24 @@ export default function InvoiceList({ type, route, navigation }) {
         renderItem={({ item }) => {
           const balance = getInvoiceBalance(item);
           return (
-            <TouchableOpacity
-              style={styles.card}
+            <ListCard
+              title={item[kind.partyName] || '—'}
+              sub={`${getInvoiceRef(type, item)} · ${formatDay(item.date)}`}
+              extra={balance > 0 && item.dueDate ? `Due ${formatDay(item.dueDate)}` : null}
+              extraBad={isOverdue(item)}
+              value={formatExact(item.total)}
+              badge={getInvoiceBadge(item)}
+              note={balance > 0 && balance < item.total ? `${formatExact(balance)} left` : null}
               onPress={() => navigation.navigate(kind.viewRoute, { businessId, invoiceId: item.id })}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.party} numberOfLines={1}>{item[kind.partyName] || '—'}</Text>
-                <Text style={styles.sub}>
-                  {getInvoiceRef(type, item)} · {formatDay(item.date)}
-                </Text>
-                {balance > 0 && item.dueDate ? (
-                  <Text style={[styles.sub, isOverdue(item) && { color: colors.danger }]}>
-                    Due {formatDay(item.dueDate)}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.right}>
-                <Text style={styles.total}>{formatExact(item.total)}</Text>
-                <Badge {...getInvoiceBadge(item)} />
-                {balance > 0 && balance < item.total ? (
-                  <Text style={styles.sub}>{formatExact(balance)} left</Text>
-                ) : null}
-              </View>
-            </TouchableOpacity>
+            />
           );
         }}
       />
 
-      <TouchableOpacity
-        style={styles.newBtn}
+      <NewButton
+        label={`New ${kind.noun}`}
         onPress={() => navigation.navigate(kind.formRoute, { businessId })}
-      >
-        <Ionicons name="add" size={24} color="#fff" />
-        <Text style={styles.newText}>New {kind.noun}</Text>
-      </TouchableOpacity>
+      />
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  list: { paddingBottom: 110 },
-  card: {
-    flexDirection: 'row', gap: 12,
-    backgroundColor: '#fff', borderRadius: 16, padding: 16,
-  },
-  party: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  sub: { fontSize: 13, color: colors.textSecondary, marginTop: 3 },
-  right: { alignItems: 'flex-end', gap: 4 },
-  total: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
-  newBtn: {
-    position: 'absolute', bottom: 28, right: 20,
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: colors.primary, borderRadius: 28, height: 56, paddingLeft: 16, paddingRight: 20,
-    shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 }, elevation: 6,
-  },
-  newText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-});

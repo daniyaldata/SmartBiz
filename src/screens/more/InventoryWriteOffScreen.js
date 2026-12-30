@@ -1,30 +1,116 @@
 import React, { useState, useCallback } from 'react';
-import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
-  Modal, TextInput, ScrollView, Alert, ActivityIndicator,
-  StatusBar, Platform,
-} from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, FlatList, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  CardLinks, EmptyState, Headline, ListCard, NewButton, ScreenHeader, formatExact, screen,
+} from '../../components/ScreenParts';
+import {
+  Field, FormCard, FormScroll, SelectField, SelectList, SideBySide,
+} from '../../components/FormParts';
+import DateField from '../../components/DateField';
+import ModalSheet from '../../components/ModalSheet';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
+import { formatDay, todayString } from '../../data/dates';
 import { getItemLedger } from '../../data/inventoryCost';
-import { todayString } from '../../data/dates';
-import { colors } from '../../theme/colors';
+
+const WriteOffSheet = ({ biz, onClose, onSaved }) => {
+  const [item, setItem]         = useState(null);
+  const [choosing, setChoosing] = useState(false);
+  const [qty, setQty]           = useState('');
+  const [date, setDate]         = useState(todayString());
+  const [reason, setReason]     = useState('');
+  const [saving, setSaving]     = useState(false);
+
+  const quantity = parseFloat(qty) || 0;
+  const cost     = item ? getItemLedger(biz, item, date).avgCost : 0;
+  const amount   = Math.round(quantity * cost * 100) / 100;
+
+  const handleSave = async () => {
+    if (!item) {
+      Alert.alert('Choose an item', 'Which item was damaged or lost?');
+      return;
+    }
+    if (!(quantity > 0)) {
+      Alert.alert('Quantity required', 'Enter a quantity more than zero.');
+      return;
+    }
+    if (quantity > (item.stock || 0)) {
+      Alert.alert('Not enough stock', `Only ${item.stock || 0} in stock.`);
+      return;
+    }
+    if (!date) {
+      Alert.alert('Date required', 'When did this happen?');
+      return;
+    }
+    setSaving(true);
+    try {
+      onSaved(await saveBusiness({
+        ...biz,
+        inventoryWriteOffs: [...(biz.inventoryWriteOffs || []), {
+          id: generateId(), itemId: item.id, itemName: item.name,
+          qty: quantity, costPrice: cost, amount,
+          reason: reason.trim(), date, createdAt: new Date().toISOString(),
+        }],
+      }));
+    } catch (e) {
+      Alert.alert('Error', 'Could not save the write-off.');
+      setSaving(false);
+    }
+  };
+
+  // The item list replaces the form: iOS can't open a second sheet over this one
+  if (choosing) {
+    return (
+      <ModalSheet visible onClose={() => setChoosing(false)} title="Which item?">
+        <SelectList
+          options={(biz.items || []).map(i => ({ id: i.id, label: i.name, sub: `${i.stock || 0} in stock`, item: i }))}
+          onSelect={option => { setItem(option.item); setChoosing(false); }}
+          empty="No items yet. Add them under Stock."
+        />
+      </ModalSheet>
+    );
+  }
+
+  return (
+    <ModalSheet
+      visible
+      onClose={onClose}
+      title="New write-off"
+      rightAction={handleSave}
+      rightActionLoading={saving}
+    >
+      <FormScroll>
+        <FormCard>
+          <SelectField label="Item" value={item?.name} placeholder="Choose an item" onPress={() => setChoosing(true)} />
+          <SideBySide>
+            <Field
+              label="Quantity"
+              value={qty}
+              onChangeText={setQty}
+              placeholder="0"
+              keyboardType="numeric"
+              hint={item ? `${item.stock || 0} in stock` : null}
+            />
+            <DateField compact label="Date" value={date} onChange={setDate} dateFormat={biz.settings?.dateFormat} />
+          </SideBySide>
+          <Field
+            label="Reason"
+            value={reason}
+            onChangeText={setReason}
+            placeholder="e.g. Damaged, expired, lost"
+            hint={amount ? `Recorded as a loss of ${formatExact(amount)}` : null}
+          />
+        </FormCard>
+      </FormScroll>
+    </ModalSheet>
+  );
+};
 
 export default function InventoryWriteOffScreen({ route, navigation }) {
   const businessId = route?.params?.businessId;
-  const [biz, setBiz] = useState(null);
-  const insets = useSafeAreaInsets();
-
-  const [showForm, setShowForm] = useState(false);
-  const [showItemPicker, setShowItemPicker] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [selectedItem, setSelectedItem] = useState(null);
-  const [qty, setQty] = useState('');
-  const [reason, setReason] = useState('');
-  const [date, setDate] = useState(todayString());
+  const [biz, setBiz]       = useState(null);
+  const [adding, setAdding] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -32,464 +118,61 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
     }, [businessId])
   );
 
-  const writeOffs = (biz?.inventoryWriteOffs || [])
-    .slice()
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  if (!biz) return <View style={screen.container} />;
 
-  const cur = biz?.meta?.currency || 'PKR';
-  const writeOffAmount = selectedItem && biz
-  ? (parseFloat(qty) || 0) * getItemLedger(biz, selectedItem, date).avgCost
-  : 0;
+  const writeOffs = [...(biz.inventoryWriteOffs || [])]
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-  const openForm = () => {
-    setSelectedItem(null);
-    setQty('');
-    setReason('');
-    setDate(todayString());
-    setShowForm(true);
-  };
-  
- 
-
-  const handleSave = async () => {
-    if (!selectedItem) {
-      Alert.alert('Select item', 'Please select an inventory item.');
-      return;
-    }
-    const qtyNum = parseFloat(qty);
-    if (!qtyNum || qtyNum <= 0) {
-      Alert.alert('Invalid quantity', 'Please enter a valid quantity.');
-      return;
-    }
-    if (qtyNum > (selectedItem.stock || 0)) {
-      Alert.alert(
-        'Insufficient stock',
-        `Only ${selectedItem.stock} units available.`
-      );
-      return;
-    }
-    setSaving(true);
-    try {
-      const { avgCost } = getItemLedger(biz, selectedItem, date);
-      const amount  = Math.round(qtyNum * avgCost * 100) / 100;
-      const writeOff = {
-         id: generateId(),
-         itemId: selectedItem.id,
-         itemName: selectedItem.name,
-         qty: qtyNum,
-         costPrice: avgCost,   // store the actual avg cost used, not item.costPrice
-         amount,
-        reason: reason.trim(),
-        date,
-        createdAt: new Date().toISOString(),
-      };
-
-      const updated = { ...biz };
-      updated.inventoryWriteOffs = [...(biz.inventoryWriteOffs || []), writeOff];
-
-      setBiz(await saveBusiness(updated));
-      setShowForm(false);
-    } catch (e) {
-      Alert.alert('Error', 'Could not save write-off.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = (writeOff) => {
-    Alert.alert(
-      'Reverse Write-off',
-      'This will restore the stock and reverse the expense.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reverse',
-          style: 'destructive',
-          onPress: async () => {
-            const updated = { ...biz };
-            updated.inventoryWriteOffs = biz.inventoryWriteOffs.filter(
-              w => w.id !== writeOff.id
-            );
-            setBiz(await saveBusiness(updated));
-          },
-        },
-      ]
-    );
-  };
-
-  const modalPadding = {
-    paddingTop: insets.top + 8,
-    paddingBottom: insets.bottom + 8,
+  const handleReverse = (writeOff) => {
+    Alert.alert('Reverse write-off', 'The stock comes back and the loss is removed from your reports.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Reverse', style: 'destructive',
+        onPress: async () => setBiz(await saveBusiness({
+          ...biz, inventoryWriteOffs: biz.inventoryWriteOffs.filter(w => w.id !== writeOff.id),
+        })),
+      },
+    ]);
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Inventory Write-offs</Text>
-        <View style={{ width: 22 }} />
-      </View>
-
+    <SafeAreaView style={screen.container}>
+      <ScreenHeader title="Stock write-offs" onBack={() => navigation.goBack()} />
       <FlatList
         data={writeOffs}
         keyExtractor={w => w.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={screen.listContent}
+        ListHeaderComponent={writeOffs.length ? (
+          <Headline
+            label="Total written off"
+            value={`${biz.meta?.currency || 'PKR'} ${formatExact(writeOffs.reduce((sum, w) => sum + (w.amount || 0), 0))}`}
+            caption="Damaged, expired or lost stock"
+          />
+        ) : null}
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons name="alert-circle-outline" size={52} color={colors.textTertiary} />
-            <Text style={styles.emptyTitle}>No write-offs yet</Text>
-            <Text style={styles.emptySub}>Record damaged or lost inventory</Text>
-          </View>
+          <EmptyState icon="alert-circle-outline" title="No write-offs yet" text="Record stock that was damaged, expired or lost" />
         }
         renderItem={({ item }) => (
-          <View style={styles.card}>
-            <View style={styles.cardTop}>
-              <View style={styles.cardIcon}>
-                <Ionicons name="alert-circle-outline" size={22} color="#EF4444" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{item.itemName}</Text>
-                <Text style={styles.cardSub}>
-                  Qty: {item.qty} · {new Date(item.date).toLocaleDateString()}
-                </Text>
-                {item.reason ? (
-                  <Text style={styles.cardRef}>Reason: {item.reason}</Text>
-                ) : null}
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.cardAmount}>
-                  {cur} {(item.amount || 0).toLocaleString()}
-                </Text>
-                <Text style={styles.cardAmountSub}>Loss</Text>
-              </View>
-            </View>
-            <View style={styles.journalEntry}>
-              <View style={styles.journalRow}>
-                <View style={styles.drBadge}>
-                  <Text style={styles.drText}>DR</Text>
-                </View>
-                <Text style={styles.journalAcc}>Write-off Loss</Text>
-                <Text style={styles.journalAmt}>
-                  {cur} {(item.amount || 0).toLocaleString()}
-                </Text>
-              </View>
-              <View style={styles.journalRow}>
-                <View style={styles.crBadge}>
-                  <Text style={styles.crText}>CR</Text>
-                </View>
-                <Text style={styles.journalAcc}>Inventory — {item.itemName}</Text>
-                <Text style={styles.journalAmt}>
-                  {cur} {(item.amount || 0).toLocaleString()}
-                </Text>
-              </View>
-            </View>
-            <TouchableOpacity
-              style={styles.reverseBtn}
-              onPress={() => handleDelete(item)}
-            >
-              <Ionicons name="refresh-outline" size={15} color="#EF4444" />
-              <Text style={styles.reverseBtnText}>Reverse Write-off</Text>
-            </TouchableOpacity>
-          </View>
+          <ListCard
+            title={`${item.itemName} × ${item.qty}`}
+            sub={formatDay(item.date)}
+            extra={item.reason}
+            value={formatExact(item.amount)}
+          >
+            <CardLinks links={[
+              { label: 'Reverse', icon: 'refresh-outline', danger: true, onPress: () => handleReverse(item) },
+            ]} />
+          </ListCard>
         )}
       />
-
-      <TouchableOpacity style={styles.fab} onPress={openForm}>
-        <Ionicons name="add" size={30} color="#fff" />
-      </TouchableOpacity>
-
-      {/* ── WRITE-OFF FORM MODAL ── */}
-      <Modal
-        visible={showForm}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <View style={[styles.modalContainer, { paddingTop: insets.top || 44 }]}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity
-              onPress={() => setShowForm(false)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="close" size={24} color={colors.textPrimary} />
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Record Write-off</Text>
-            <TouchableOpacity
-              onPress={handleSave}
-              disabled={saving}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              {saving
-                ? <ActivityIndicator size="small" color={colors.primary} />
-                : <Text style={styles.saveText}>Save</Text>
-              }
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            contentContainerStyle={styles.formContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            <Text style={styles.label}>Inventory item *</Text>
-            <TouchableOpacity
-              style={styles.picker}
-              onPress={() => {
-                setShowForm(false);
-                setTimeout(() => setShowItemPicker(true), 400);
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                {selectedItem ? (
-                  <>
-                    <Text style={styles.pickerValue}>{selectedItem.name}</Text>
-                    <Text style={styles.pickerSub}>
-                      Stock: {selectedItem.stock || 0} units ·
-                      Cost: {cur} {(selectedItem.costPrice || 0).toLocaleString()}
-                    </Text>
-                  </>
-                ) : (
-                  <Text style={styles.pickerPlaceholder}>
-                    Tap to select item...
-                  </Text>
-                )}
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
-            </TouchableOpacity>
-
-            <Text style={styles.label}>Quantity *</Text>
-            <TextInput
-              style={styles.input}
-              value={qty}
-              onChangeText={setQty}
-              placeholder="0"
-              placeholderTextColor={colors.textTertiary}
-              keyboardType="numeric"
-            />
-            {selectedItem && qty && parseFloat(qty) > 0 && (
-              <Text style={styles.hint}>
-                Remaining stock after write-off:{' '}
-                <Text style={{ fontWeight: '700' }}>
-                  {Math.max(0, (selectedItem.stock || 0) - (parseFloat(qty) || 0))} units
-                </Text>
-              </Text>
-            )}
-
-            <Text style={styles.label}>Date</Text>
-            <TextInput
-              style={styles.input}
-              value={date}
-              onChangeText={setDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textTertiary}
-            />
-
-            <Text style={styles.label}>Reason</Text>
-            <TextInput
-              style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
-              value={reason}
-              onChangeText={setReason}
-              placeholder="e.g. Damaged, Expired, Lost..."
-              placeholderTextColor={colors.textTertiary}
-              multiline
-            />
-
-            {selectedItem && writeOffAmount > 0 && (
-              <View style={styles.previewBox}>
-                <Text style={styles.previewTitle}>Journal entry preview</Text>
-                <View style={styles.journalRow}>
-                  <View style={styles.drBadge}>
-                    <Text style={styles.drText}>DR</Text>
-                  </View>
-                  <Text style={styles.journalAcc}>Inventory Write-off Loss</Text>
-                  <Text style={styles.journalAmt}>
-                    {cur} {writeOffAmount.toLocaleString()}
-                  </Text>
-                </View>
-                <View style={styles.journalRow}>
-                  <View style={styles.crBadge}>
-                    <Text style={styles.crText}>CR</Text>
-                  </View>
-                  <Text style={styles.journalAcc}>
-                    Inventory — {selectedItem.name}
-                  </Text>
-                  <Text style={styles.journalAmt}>
-                    {cur} {writeOffAmount.toLocaleString()}
-                  </Text>
-                </View>
-              </View>
-            )}
-          </ScrollView>
-        </View>
-      </Modal>
-
-      {/* ── ITEM PICKER MODAL ── */}
-      <Modal
-        visible={showItemPicker}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <View style={[styles.modalContainer, { paddingTop: insets.top || 44 }]}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity
-              onPress={() => {
-                setShowItemPicker(false);
-                setTimeout(() => setShowForm(true), 400);
-              }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Select Item</Text>
-            <View style={{ width: 22 }} />
-          </View>
-
-          <FlatList
-            data={(biz?.items || []).filter(i => (i.stock || 0) > 0)}
-            keyExtractor={i => i.id}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.modalItem}
-                onPress={() => {
-                  setSelectedItem(item);
-                  setShowItemPicker(false);
-                  setTimeout(() => setShowForm(true), 400);
-                }}
-              >
-                <View style={styles.modalItemIcon}>
-                  <Ionicons name="cube-outline" size={20} color="#3B82F6" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.modalItemName}>{item.name}</Text>
-                  <Text style={styles.modalItemSub}>
-                    Stock: {item.stock || 0} units ·
-                    Cost price: {cur} {(item.costPrice || 0).toLocaleString()}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-              </TouchableOpacity>
-            )}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Ionicons name="cube-outline" size={44} color={colors.textTertiary} />
-                <Text style={styles.emptyTitle}>No items with stock</Text>
-                <Text style={styles.emptySub}>
-                  Add items from More → Inventory Items first.
-                </Text>
-              </View>
-            }
-          />
-        </View>
-      </Modal>
+      <NewButton label="New write-off" onPress={() => setAdding(true)} />
+      {adding ? (
+        <WriteOffSheet
+          biz={biz}
+          onClose={() => setAdding(false)}
+          onSaved={(saved) => { setBiz(saved); setAdding(false); }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14,
-    backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  title: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
-  list: { padding: 12, gap: 10, paddingBottom: 100 },
-  card: {
-    backgroundColor: '#fff', borderRadius: 14, padding: 14,
-    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 1,
-  },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  cardIcon: {
-    width: 44, height: 44, borderRadius: 12,
-    backgroundColor: '#FEF2F2', justifyContent: 'center', alignItems: 'center',
-  },
-  cardTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  cardSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  cardRef: { fontSize: 11, color: colors.textTertiary, marginTop: 1 },
-  cardAmount: { fontSize: 15, fontWeight: '700', color: '#EF4444' },
-  cardAmountSub: { fontSize: 11, color: colors.textTertiary },
-  journalEntry: {
-    backgroundColor: colors.background, borderRadius: 10,
-    padding: 10, gap: 6, marginBottom: 10,
-  },
-  journalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  drBadge: {
-    backgroundColor: '#FEE2E2', borderRadius: 4,
-    paddingHorizontal: 5, paddingVertical: 2,
-  },
-  drText: { fontSize: 10, fontWeight: '700', color: '#DC2626' },
-  crBadge: {
-    backgroundColor: '#DCFCE7', borderRadius: 4,
-    paddingHorizontal: 5, paddingVertical: 2,
-  },
-  crText: { fontSize: 10, fontWeight: '700', color: '#16A34A' },
-  journalAcc: { flex: 1, fontSize: 12, color: colors.textSecondary },
-  journalAmt: { fontSize: 12, fontWeight: '600', color: colors.textPrimary },
-  reverseBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 5, paddingVertical: 8, borderRadius: 8,
-    borderWidth: 1, borderColor: '#FECACA',
-  },
-  reverseBtnText: { fontSize: 13, fontWeight: '600', color: '#EF4444' },
-  emptyBox: { alignItems: 'center', paddingTop: 80, gap: 10, paddingHorizontal: 40 },
-  emptyTitle: { fontSize: 17, fontWeight: '600', color: colors.textSecondary },
-  emptySub: { fontSize: 13, color: colors.textTertiary, textAlign: 'center' },
-  fab: {
-    position: 'absolute', bottom: 28, right: 20,
-    backgroundColor: '#EF4444', width: 58, height: 58, borderRadius: 29,
-    justifyContent: 'center', alignItems: 'center',
-    shadowColor: '#EF4444', shadowOpacity: 0.4, shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 }, elevation: 8,
-  },
-  // Modal styles — using plain View not SafeAreaView inside modal
-  modalContainer: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
-  saveText: { fontSize: 16, color: colors.primary, fontWeight: '700' },
-  formContent: { padding: 16, paddingBottom: 48 },
-  label: {
-    fontSize: 12, fontWeight: '700', color: colors.textSecondary,
-    textTransform: 'uppercase', letterSpacing: 0.5,
-    marginBottom: 8, marginTop: 20,
-  },
-  input: {
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: 11,
-    paddingHorizontal: 14, paddingVertical: 13,
-    fontSize: 15, color: colors.textPrimary,
-  },
-  hint: { fontSize: 12, color: colors.textTertiary, marginTop: 4 },
-  picker: {
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: 11,
-    paddingHorizontal: 14, paddingVertical: 14,
-    flexDirection: 'row', alignItems: 'center',
-  },
-  pickerValue: { fontSize: 15, fontWeight: '500', color: colors.textPrimary },
-  pickerSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  pickerPlaceholder: { fontSize: 15, color: colors.textTertiary },
-  previewBox: {
-    backgroundColor: colors.background, borderRadius: 12,
-    padding: 14, marginTop: 20, gap: 8,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  previewTitle: {
-    fontSize: 11, fontWeight: '700', color: colors.textSecondary,
-    textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6,
-  },
-  modalItem: {
-    flexDirection: 'row', alignItems: 'center',
-    padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 12,
-  },
-  modalItemIcon: {
-    width: 40, height: 40, borderRadius: 10,
-    backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center',
-  },
-  modalItemName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  modalItemSub: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-});
