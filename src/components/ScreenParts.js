@@ -1,14 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, Modal, ScrollView, TouchableOpacity,
+  View, Text, StyleSheet, Modal, ScrollView, TouchableOpacity, ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 
-// Building blocks shared by every report, so they all read the same way:
-// one headline figure, then sections that each show their own total.
-// Colour is only used for results: green is good, red needs attention.
+// Building blocks shared by the main screens, so they all read the same way:
+// one headline figure, what you can do, then the details in sections.
+// Colour is only used for meaning: green is good, red needs attention.
 
 // Whole numbers, with a proper minus sign
 export const formatAmount = (n) => {
@@ -16,9 +16,41 @@ export const formatAmount = (n) => {
   return (rounded < 0 ? '−' : '') + Math.abs(rounded).toLocaleString();
 };
 
+// For invoices, where every paisa matters: 1,500 or 1,500.50
+export const formatExact = (n) => {
+  const rounded = Math.round((n || 0) * 100) / 100;
+  return (rounded < 0 ? '−' : '') + Math.abs(rounded).toLocaleString(undefined, {
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+};
+
 // ─── Navigation ───────────────────────────────────────────────────────────────
 
-export const ReportTabs = ({ tabs, active, onChange }) => {
+// children go on the right, or pass one action: { label, icon, onPress, primary, loading }
+export const ScreenHeader = ({ title, onBack, backIcon = 'arrow-back', action, children }) => (
+  <View style={styles.header}>
+    <TouchableOpacity style={styles.back} onPress={onBack} accessibilityLabel="Go back">
+      <Ionicons name={backIcon} size={22} color={colors.textPrimary} />
+    </TouchableOpacity>
+    <Text style={styles.title} numberOfLines={1}>{title}</Text>
+    {children}
+    {action ? (
+      <TouchableOpacity
+        style={[styles.headerBtn, action.primary && { backgroundColor: colors.primary }]}
+        onPress={action.onPress}
+        disabled={action.loading}
+      >
+        {action.icon ? <Ionicons name={action.icon} size={17} color={colors.primary} /> : null}
+        {action.loading
+          ? <ActivityIndicator size="small" color="#fff" />
+          : <Text style={[styles.headerBtnText, action.primary && { color: '#fff' }]}>{action.label}</Text>}
+      </TouchableOpacity>
+    ) : null}
+  </View>
+);
+
+export const Tabs = ({ tabs, active, onChange }) => {
   const scroller  = useRef(null);
   const positions = useRef({});
 
@@ -91,23 +123,68 @@ export const PeriodSheet = ({ visible, options, selected, onSelect, onClose }) =
   );
 };
 
-// ─── Report content ───────────────────────────────────────────────────────────
+// ─── Content ───────────────────────────────────────────────────────────
 
-// The figure the report is about, with up to three that explain it
+// The figure the screen is about, with up to three that explain it
 export const Headline = ({ label, value, caption, stats }) => (
   <View style={styles.headline}>
     <Text style={styles.headlineLabel}>{label}</Text>
     <Text style={styles.headlineValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     <Text style={styles.headlineCaption}>{caption}</Text>
-    <View style={styles.stats}>
-      {stats.map(stat => (
-        <View key={stat.label} style={styles.stat}>
-          <Text style={styles.statLabel}>{stat.label}</Text>
-          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{stat.value}</Text>
-        </View>
-      ))}
-    </View>
+    {stats.length ? (
+      <View style={styles.stats}>
+        {stats.map(stat => (
+          <View key={stat.label} style={styles.stat}>
+            <Text style={styles.statLabel}>{stat.label}</Text>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{stat.value}</Text>
+          </View>
+        ))}
+      </View>
+    ) : null}
   </View>
+);
+
+// Up to four things to do here. Skips empty entries.
+export const ActionBar = ({ actions }) => (
+  <View style={styles.actions}>
+    {actions.filter(Boolean).map(action => (
+      <TouchableOpacity key={action.label} style={styles.action} onPress={action.onPress}>
+        <View style={styles.actionIcon}>
+          <Ionicons name={action.icon} size={22} color={colors.primary} />
+        </View>
+        <Text style={styles.actionLabel}>{action.label}</Text>
+      </TouchableOpacity>
+    ))}
+  </View>
+);
+
+// tone: good, warning, bad
+export const Badge = ({ label, tone }) => {
+  const [background, color] = {
+    good:    [colors.successLight, colors.success],
+    warning: [colors.warningLight, '#92400E'],
+    bad:     [colors.dangerLight, colors.danger],
+  }[tone];
+  return (
+    <View style={[styles.badge, { backgroundColor: background }]}>
+      <Text style={[styles.badgeText, { color }]}>{label}</Text>
+    </View>
+  );
+};
+
+export const EmptyState = ({ icon, title, text }) => (
+  <View style={styles.emptyState}>
+    <Ionicons name={icon} size={48} color={colors.textTertiary} />
+    <Text style={styles.emptyTitle}>{title}</Text>
+    {text ? <Text style={styles.emptyText}>{text}</Text> : null}
+  </View>
+);
+
+export const DeleteButton = ({ label, onPress }) => (
+  <TouchableOpacity style={styles.deleteBtn} onPress={onPress}>
+    <Ionicons name="trash-outline" size={18} color={colors.danger} />
+    <Text style={styles.deleteText}>{label}</Text>
+  </TouchableOpacity>
 );
 
 export const Section = ({ title, hint, total, empty, children }) => {
@@ -126,22 +203,26 @@ export const Section = ({ title, hint, total, empty, children }) => {
   );
 };
 
-// share (0 to 1) draws a bar showing how much of the section this row is
-export const Row = ({ label, sub, amount, share }) => (
-  <View style={styles.row}>
+// Shows a whole amount, or any text passed as value. share (0 to 1) draws a bar
+// showing how much of the section this row is.
+export const Row = ({ label, sub, amount, value, share, good, onPress }) => (
+  <TouchableOpacity style={styles.row} onPress={onPress} disabled={!onPress}>
     <View style={styles.rowLine}>
       <View style={{ flex: 1 }}>
         <Text style={styles.rowLabel}>{label}</Text>
         {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
       </View>
-      <Text style={styles.rowAmount}>{formatAmount(amount)}</Text>
+      <Text style={[styles.rowAmount, good && { color: colors.success }]}>
+        {value ?? formatAmount(amount)}
+      </Text>
+      {onPress ? <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} /> : null}
     </View>
     {share !== undefined ? (
       <View style={styles.barTrack}>
         <View style={[styles.barFill, { width: `${Math.min(Math.max(share, 0), 1) * 100}%` }]} />
       </View>
     ) : null}
-  </View>
+  </TouchableOpacity>
 );
 
 // An important result, such as gross profit
@@ -191,7 +272,27 @@ export const TrialTable = ({ rows, totalDebit, totalCredit }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+// Page layout used by every screen
+export const screen = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 16, gap: 12, paddingBottom: 48 },
+});
+
 const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 8, paddingVertical: 6, backgroundColor: '#fff',
+    borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, fontSize: 20, fontWeight: '700', color: colors.textPrimary },
+  headerBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 40, minWidth: 72, marginRight: 8,
+    paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.primaryLight,
+  },
+  headerBtnText: { fontSize: 14, fontWeight: '700', color: colors.primary },
+
   tabBar: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: colors.border },
   tabs: { paddingHorizontal: 8 },
   tab: {
@@ -223,6 +324,22 @@ const styles = StyleSheet.create({
   stat: { flex: 1 },
   statLabel: { fontSize: 12, color: 'rgba(255,255,255,0.85)' },
   statValue: { fontSize: 16, fontWeight: '700', color: '#fff', marginTop: 2 },
+
+  actions: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 16, paddingVertical: 12, paddingHorizontal: 4 },
+  action: { flex: 1, alignItems: 'center', gap: 6 },
+  actionIcon: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: colors.primaryLight,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  actionLabel: { fontSize: 12, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
+
+  badge: { borderRadius: 8, paddingHorizontal: 9, paddingVertical: 3 },
+  badgeText: { fontSize: 12, fontWeight: '700' },
+  emptyState: { alignItems: 'center', gap: 8, paddingTop: 56, paddingHorizontal: 32 },
+  emptyTitle: { fontSize: 17, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
+  emptyText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: 'center' },
+  deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50 },
+  deleteText: { color: colors.danger, fontSize: 15, fontWeight: '600' },
 
   card: { backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 6 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },

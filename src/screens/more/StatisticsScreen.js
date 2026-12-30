@@ -6,11 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  BalanceCheck, Headline, Note, PeriodSheet, ReportTabs, Result, Row, Section,
-  TrialTable, formatAmount,
-} from '../../components/ReportParts';
+  BalanceCheck, Headline, Note, PeriodSheet, Result, Row, ScreenHeader, Section,
+  Tabs, TrialTable, formatAmount, screen,
+} from '../../components/ScreenParts';
 import { loadBusiness } from '../../data/BusinessStore';
-import { getDateRange } from '../../data/dates';
+import { formatDay, getDateRange } from '../../data/dates';
 import { getReports } from '../../data/ledger';
 import { getTaxSettings } from '../../data/pricing';
 import { colors } from '../../theme/colors';
@@ -31,13 +31,6 @@ const PERIODS = [
   { id: 'year',      label: 'This year' },
   { id: 'lastYear',  label: 'Last year' },
 ];
-
-const formatDay = (ymd) => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric',
-  });
-};
 
 const formatRange = ({ startDate, endDate }) => (startDate === endDate
   ? formatDay(startDate) : `${formatDay(startDate)} – ${formatDay(endDate)}`);
@@ -286,16 +279,8 @@ export default function StatisticsScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.back}
-          onPress={() => navigation.goBack()}
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Reports</Text>
+    <SafeAreaView style={screen.container}>
+      <ScreenHeader title="Reports" onBack={() => navigation.goBack()}>
         <TouchableOpacity
           style={styles.periodBtn}
           onPress={() => setChoosingPeriod(true)}
@@ -305,13 +290,13 @@ export default function StatisticsScreen({ route, navigation }) {
           <Text style={styles.periodText}>{PERIODS.find(p => p.id === period).label}</Text>
           <Ionicons name="chevron-down" size={14} color={colors.primary} />
         </TouchableOpacity>
-      </View>
+      </ScreenHeader>
 
-      <ReportTabs tabs={tabs} active={active} onChange={setTab} />
+      <Tabs tabs={tabs} active={active} onChange={setTab} />
 
       {reports ? (
         // The key starts each report at the top
-        <ScrollView key={active} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView key={active} contentContainerStyle={screen.content} showsVerticalScrollIndicator={false}>
           {active === 'pnl' ? <ProfitReport report={reports.pnl} {...shared} /> : null}
           {active === 'balance' ? <BalanceReport report={reports.balanceSheet} {...shared} /> : null}
           {active === 'cashflow' ? (
@@ -338,18 +323,10 @@ export default function StatisticsScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 8, paddingVertical: 6, backgroundColor: '#fff',
-  },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontSize: 20, fontWeight: '700', color: colors.textPrimary },
   periodBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, marginRight: 8,
     paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.primaryLight,
   },
   periodText: { fontSize: 14, fontWeight: '600', color: colors.primary },
-  content: { padding: 16, gap: 12, paddingBottom: 48 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

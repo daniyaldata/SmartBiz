@@ -42,7 +42,7 @@ export default function ReturnsScreen({ route, navigation }) {
             <Ionicons name="return-down-back-outline" size={52} color={colors.textTertiary} />
             <Text style={styles.emptyTitle}>No returns yet</Text>
             <Text style={styles.emptySub}>
-              To record one, open the invoice and tap Return Items
+              To record one, open the invoice and tap Return
             </Text>
           </View>
         }

@@ -4,6 +4,7 @@ import {
   upsertTransaction, removeTransaction,
   upsertJournalEntry, removeJournalEntry,
 } from './accounting';
+import { todayString } from './dates';
 
 const BUSINESSES_INDEX_KEY = 'smartbiz_businesses';
 
@@ -240,6 +241,25 @@ export const getInvoiceStatus = (invoice) => {
 // Everything on the invoice was sent back
 export const isFullyReturned = (invoice) =>
   invoice.total > 0 && invoice.total - (invoice.amountReturned || 0) < 0.005;
+
+// What is still to be paid; 0 once settled
+export const getInvoiceBalance = (invoice) => {
+  const balance = Math.round(((invoice.total || 0) - (invoice.amountPaid || 0)) * 100) / 100;
+  return Math.max(0, balance);
+};
+
+export const isOverdue = (invoice) =>
+  !!invoice.dueDate && invoice.dueDate < todayString() && getInvoiceBalance(invoice) > 0;
+
+export const getInvoiceBadge = (invoice) => {
+  if (isFullyReturned(invoice)) return { label: 'Returned', tone: 'warning' };
+  if (isOverdue(invoice)) return { label: 'Overdue', tone: 'bad' };
+  return {
+    paid:    { label: 'Paid', tone: 'good' },
+    partial: { label: 'Part paid', tone: 'warning' },
+    due:     { label: 'Unpaid', tone: 'warning' },
+  }[getInvoiceStatus(invoice)];
+};
 
 // ─── BALANCE CALCULATORS ──────────────────────────────────────────────────────
 

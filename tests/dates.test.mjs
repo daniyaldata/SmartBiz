@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getDateRange, toDateString } from '../src/data/dates.js';
+import { dayOf, formatDay, getDateRange, toDateString } from '../src/data/dates.js';
 
 const range = (period, ...now) => {
   const { startDate, endDate } = getDateRange(period, new Date(...now));
@@ -30,4 +30,11 @@ test('weeks run Monday to Sunday, across months', () => {
   assert.deepEqual(range('week', 2026, 11, 30), ['2026-12-28', '2027-01-03']);
   assert.deepEqual(range('week', 2027, 0, 3), ['2026-12-28', '2027-01-03']);
   assert.deepEqual(range('week', 2026, 11, 28), ['2026-12-28', '2027-01-03']);
+});
+
+test('days are named from the local date, and a missing date is handled', () => {
+  assert.equal(dayOf('2026-12-30'), '2026-12-30');
+  assert.equal(dayOf(new Date(2026, 11, 30, 0, 5).toISOString()), '2026-12-30');
+  assert.equal(formatDay('2026-12-05'), '5 Dec 2026');
+  assert.equal(formatDay(dayOf(undefined)), 'No date');
 });

@@ -16,7 +16,7 @@ const blocks = [
     sub: 'Manage & view ledgers',
   },
   {
-    label: 'Purchase Invoices',
+    label: 'Purchase Bills',
     icon: 'document-text-outline',
     color: '#EF4444',
     bg: '#FEF2F2',

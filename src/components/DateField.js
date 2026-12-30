@@ -45,6 +45,8 @@ export default function DateField({
   placeholder,
   dateFormat,
   optional,
+  compact,   // half width, with the plain label used inside cards
+  clearable, // only matters when compact
 }) {
   const insets = useSafeAreaInsets();
   const [show, setShow] = useState(false);
@@ -74,7 +76,7 @@ export default function DateField({
   return (
     <View style={styles.container}>
       {label ? (
-        <Text style={styles.label}>
+        <Text style={[styles.label, compact && styles.compactLabel]}>
           {label}
           {optional
             ? <Text style={styles.optional}> (optional)</Text>
@@ -83,23 +85,25 @@ export default function DateField({
       ) : null}
 
       <TouchableOpacity
-        style={[styles.field, !value && styles.fieldEmpty]}
+        style={[styles.field, !value && !compact && styles.fieldEmpty, compact && styles.compactField]}
         onPress={() => {
           setTempDate(parseDate(value));
           setShow(true);
         }}
       >
-        <Ionicons
-          name="calendar-outline"
-          size={18}
-          color={value ? colors.primary : colors.textTertiary}
-        />
-        <Text style={[styles.fieldText, !value && styles.fieldPlaceholder]}>
+        {compact ? null : (
+          <Ionicons
+            name="calendar-outline"
+            size={18}
+            color={value ? colors.primary : colors.textTertiary}
+          />
+        )}
+        <Text numberOfLines={1} style={[styles.fieldText, !value && styles.fieldPlaceholder]}>
           {value
             ? formatDisplay(value, dateFormat)
             : placeholder || 'Select date'}
         </Text>
-        {value ? (
+        {value && (!compact || clearable) ? (
           <TouchableOpacity
             onPress={clearDate}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -107,7 +111,11 @@ export default function DateField({
             <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
           </TouchableOpacity>
         ) : (
-          <Ionicons name="chevron-down" size={16} color={colors.textTertiary} />
+          <Ionicons
+            name={compact ? 'calendar-outline' : 'chevron-down'}
+            size={compact ? 18 : 16}
+            color={compact ? colors.primary : colors.textTertiary}
+          />
         )}
       </TouchableOpacity>
 
@@ -170,6 +178,11 @@ const styles = StyleSheet.create({
     marginBottom: 7,
     marginTop: 16,
   },
+  compactLabel: {
+    fontSize: 13, fontWeight: '600', textTransform: 'none', letterSpacing: 0,
+    marginTop: 0, marginBottom: 6,
+  },
+  compactField: { height: 46, paddingVertical: 0, paddingHorizontal: 12, gap: 6 },
   optional: {
     fontWeight: '400',
     textTransform: 'none',

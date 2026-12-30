@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { formatExact } from './ScreenParts';
 import { getPricing, getTaxSettings } from '../data/pricing';
 import { colors } from '../theme/colors';
 
@@ -111,17 +112,17 @@ export const PricingSummary = ({ biz, doc, purchase = false }) => {
   return (
     <View style={styles.summary}>
       {lineDiscount || documentDiscount || taxes.length ? (
-        <SummaryRow label="Subtotal" value={subtotal.toLocaleString()} />
+        <SummaryRow label="Subtotal" value={formatExact(subtotal)} />
       ) : null}
-      {lineDiscount ? <SummaryRow label="Item discounts" value={`− ${lineDiscount.toLocaleString()}`} /> : null}
-      {documentDiscount ? <SummaryRow label="Discount" value={`− ${documentDiscount.toLocaleString()}`} /> : null}
+      {lineDiscount ? <SummaryRow label="Item discounts" value={`− ${formatExact(lineDiscount)}`} /> : null}
+      {documentDiscount ? <SummaryRow label="Discount" value={`− ${formatExact(documentDiscount)}`} /> : null}
       {taxes.map(t => (
-        <SummaryRow key={t.rate} label={`${name} ${t.rate}%${included}`} value={t.tax.toLocaleString()} />
+        <SummaryRow key={t.rate} label={`${name} ${t.rate}%${included}`} value={formatExact(t.tax)} />
       ))}
       <View style={styles.totalRow}>
         <Text style={styles.totalLabel}>Total</Text>
         <Text style={[styles.totalValue, purchase && { color: '#EF4444' }]}>
-          {currency} {total.toLocaleString()}
+          {currency} {formatExact(total)}
         </Text>
       </View>
     </View>
@@ -142,20 +143,17 @@ const styles = StyleSheet.create({
   lineRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   discountInput: {
     borderWidth: 1.5, borderColor: colors.border, borderRadius: 11,
-    paddingHorizontal: 13, paddingVertical: 9, minWidth: 110,
+    paddingHorizontal: 12, height: 42, width: 104,
     fontSize: 14, color: colors.textPrimary, backgroundColor: '#fff',
   },
   chip: {
-    paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10,
+    paddingHorizontal: 12, height: 42, justifyContent: 'center', borderRadius: 11,
     borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#fff',
   },
   chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   chipTextActive: { color: colors.primary },
-  label: {
-    fontSize: 12, fontWeight: '700', color: colors.textSecondary,
-    textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 7, marginTop: 8,
-  },
+  label: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   checkLabel: { flex: 1, fontSize: 14, color: colors.textPrimary },
   summary: { borderTopWidth: 1.5, borderTopColor: colors.border, paddingTop: 12, marginTop: 10 },
