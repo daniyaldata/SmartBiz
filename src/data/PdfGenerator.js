@@ -1,5 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { getPricing, getTaxSettings } from './pricing';
+import { RETURN_TYPES } from './returns';
 
 const getStatusStyle = (balance, paid) => {
   if (balance <= 0) return { color: '#16A34A', label: 'PAID' };
@@ -11,6 +13,7 @@ const buildHtml = ({
   accentColor,
   bizName,
   logoHtml,
+  taxNumber,
   docType,
   docNumber,
   statusColor,
@@ -21,7 +24,9 @@ const buildHtml = ({
   dueDate,
   lineRows,
   cur,
+  totalRows = '',
   total,
+  returned = 0,
   paid,
   balance,
   notes,
@@ -152,7 +157,10 @@ const buildHtml = ({
   <div class="header">
     <div class="biz-block">
       ${logoHtml}
-      <div class="biz-name">${bizName}</div>
+      <div>
+        <div class="biz-name">${bizName}</div>
+        ${taxNumber ? `<div class="info-sub">Tax reg. no: ${taxNumber}</div>` : ''}
+      </div>
     </div>
     <div class="doc-block">
       <div class="doc-type">${docType}</div>
@@ -193,10 +201,16 @@ const buildHtml = ({
 
   <div class="totals">
     <div class="totals-box">
+      ${totalRows}
       <div class="totals-row grand">
         <span>Total</span>
         <span>${cur} ${total.toLocaleString()}</span>
       </div>
+      ${returned > 0 ? `
+      <div class="totals-row">
+        <span>Returned</span>
+        <span>− ${cur} ${returned.toLocaleString()}</span>
+      </div>` : ''}
       ${paid > 0 ? `
       <div class="totals-row">
         <span>Amount Paid</span>
@@ -251,6 +265,23 @@ const getLogoHtml = (business) => {
     </div>`;
 };
 
+const totalRow = (label, value) =>
+  `<div class="totals-row"><span>${label}</span><span>${value}</span></div>`;
+
+// Subtotal, discounts and tax, shown above the total when there are any
+const buildTotalRows = (doc, business) => {
+  const { subtotal, lineDiscount, documentDiscount, taxes } = getPricing(doc);
+  if (!lineDiscount && !documentDiscount && !taxes.length) return '';
+  const included = doc.pricesIncludeTax ? ' (included)' : '';
+  return [
+    totalRow('Subtotal', subtotal.toLocaleString()),
+    lineDiscount ? totalRow('Item discounts', `− ${lineDiscount.toLocaleString()}`) : '',
+    documentDiscount ? totalRow('Discount', `− ${documentDiscount.toLocaleString()}`) : '',
+    ...taxes.map(t =>
+      totalRow(`${getTaxSettings(business).name} ${t.rate}%${included}`, t.tax.toLocaleString())),
+  ].join('');
+};
+
 const buildLineRows = (lines = []) =>
   lines.map(line => {
     const qty = parseFloat(line.qty) || 0;
@@ -258,7 +289,8 @@ const buildLineRows = (lines = []) =>
     const amount = qty * rate;
     return `
       <tr>
-        <td>${line.description || ''}</td>
+        <td>${line.description || ''}${
+          parseFloat(line.discount) ? `<div class="info-sub">${line.discount}% off</div>` : ''}</td>
         <td style="text-align:center">${qty}</td>
         <td style="text-align:right">${rate.toLocaleString()}</td>
         <td style="text-align:right"><strong>${amount.toLocaleString()}</strong></td>
@@ -274,14 +306,16 @@ const fmtDate = (d) => {
 export const generateInvoicePdf = async (invoice, business) => {
   const cur = business.meta?.currency || 'PKR';
   const total = invoice.total || 0;
-  const paid = invoice.amountPaid || 0;
-  const balance = total - paid;
-  const { color: statusColor, label: statusLabel } = getStatusStyle(balance, paid);
+  const returned = invoice.amountReturned || 0;
+  const paid = (invoice.amountPaid || 0) - returned;
+  const balance = total - returned - paid;
+  const { color: statusColor, label: statusLabel } = getStatusStyle(balance, paid + returned);
 
   const html = buildHtml({
     accentColor: '#0077C5',
     bizName: business.meta?.name || 'My Business',
     logoHtml: getLogoHtml(business),
+    taxNumber: getTaxSettings(business).number,
     docType: 'INVOICE',
     docNumber: `INV-${invoice.number || invoice.id?.slice(-4) || '0001'}`,
     statusColor,
@@ -292,7 +326,9 @@ export const generateInvoicePdf = async (invoice, business) => {
     dueDate: invoice.dueDate ? fmtDate(invoice.dueDate) : null,
     lineRows: buildLineRows(invoice.lines),
     cur,
+    totalRows: buildTotalRows(invoice, business),
     total,
+    returned,
     paid,
     balance,
     notes: invoice.notes,
@@ -311,9 +347,10 @@ export const generateInvoicePdf = async (invoice, business) => {
 export const generatePurchasePdf = async (invoice, business) => {
   const cur = business.meta?.currency || 'PKR';
   const total = invoice.total || 0;
-  const paid = invoice.amountPaid || 0;
-  const balance = total - paid;
-  const { color: statusColor, label: statusLabel } = getStatusStyle(balance, paid);
+  const returned = invoice.amountReturned || 0;
+  const paid = (invoice.amountPaid || 0) - returned;
+  const balance = total - returned - paid;
+  const { color: statusColor, label: statusLabel } = getStatusStyle(balance, paid + returned);
 
   const html = buildHtml({
     accentColor: '#EF4444',
@@ -329,7 +366,9 @@ export const generatePurchasePdf = async (invoice, business) => {
     dueDate: invoice.dueDate ? fmtDate(invoice.dueDate) : null,
     lineRows: buildLineRows(invoice.lines),
     cur,
+    totalRows: buildTotalRows(invoice, business),
     total,
+    returned,
     paid,
     balance,
     notes: invoice.notes,
@@ -421,6 +460,47 @@ export const generatePaymentPdf = async (payment, business) => {
     }.pdf`
   );
 };
+// ─── CREDIT NOTE / DEBIT NOTE ─────────────────────────────────────────────────
+export const generateReturnPdf = async (ret, business, type) => {
+  const kind    = RETURN_TYPES[type];
+  const isSales = type === 'sales';
+  const round   = (n) => (Math.round(n * 100) / 100).toLocaleString();
+
+  const html = buildHtml({
+    accentColor: '#D97706',
+    bizName: business.meta?.name || 'My Business',
+    logoHtml: getLogoHtml(business),
+    taxNumber: isSales ? getTaxSettings(business).number : null,
+    docType: kind.note.toUpperCase(),
+    docNumber: `${kind.prefix}-${ret.number}`,
+    statusColor: null,
+    statusLabel: null,
+    partyLabel: kind.partyLabel,
+    partyName: ret[kind.partyName],
+    date: fmtDate(ret.date),
+    dueDate: null,
+    // Rates here are after discounts and before tax
+    lineRows: ret.lines.map(line => `
+      <tr>
+        <td>${line.description || ''}</td>
+        <td style="text-align:center">${line.qty}</td>
+        <td style="text-align:right">${round(line.net / line.qty)}</td>
+        <td style="text-align:right"><strong>${round(line.net)}</strong></td>
+      </tr>`).join(''),
+    cur: business.meta?.currency || 'PKR',
+    totalRows: ret.tax
+      ? totalRow('Subtotal', round(ret.total - ret.tax)) + totalRow(getTaxSettings(business).name, round(ret.tax))
+      : '',
+    total: ret.total,
+    paid: 0,
+    balance: null,
+    notes: ret.reason,
+    extraFields: `<div class="info-sub">For invoice ${kind.invoicePrefix}-${ret.invoiceNumber}</div>`,
+  });
+
+  await shareDocument(html, `${kind.note.replace(' ', '_')}_${ret.number}.pdf`);
+};
+
 // ─── QUOTE (Sales or Purchase) ────────────────────────────────────────────────
 export const generateQuotePdf = async (quote, business, type = 'sales') => {
   const cur = business.meta?.currency || 'PKR';
@@ -449,6 +529,7 @@ export const generateQuotePdf = async (quote, business, type = 'sales') => {
     dueDate:  quote.expiryDate ? fmtDate(quote.expiryDate) : null,
     lineRows,
     cur,
+    totalRows: buildTotalRows(quote, business),
     total,
     paid:    0,
     balance: null,

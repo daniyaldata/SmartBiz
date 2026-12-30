@@ -10,7 +10,11 @@ import {
 } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
 import DateField from '../../components/DateField';
+import { LinePricing, DocumentPricing } from '../../components/PricingFields';
 import { todayString } from '../../data/dates';
+import {
+  getPricing, getPricingError, getTerms, newLine, newTerms,
+} from '../../data/pricing';
 import { colors } from '../../theme/colors';
 
 export default function SalesInvoiceFormScreen({ route, navigation }) {
@@ -22,9 +26,8 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
   const [date, setDate] = useState(todayString());
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState([
-    { id: generateId(), description: '', qty: '1', rate: '' },
-  ]);
+  const [lines, setLines] = useState([]);
+  const [terms, setTerms] = useState(newTerms());
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
   const [showItemPicker, setShowItemPicker] = useState(false);
   const [activeLineId, setActiveLineId] = useState(null);
@@ -34,6 +37,8 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
   useEffect(() => {
     loadBusiness(businessId).then(b => {
       setBiz(b);
+      setLines([newLine(b, generateId())]);
+      setTerms(newTerms(b));
       if (invoiceId) {
         const inv = b?.salesInvoices?.find(i => i.id === invoiceId);
         if (inv) {
@@ -41,18 +46,14 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
           setDate(inv.date || '');
           setDueDate(inv.dueDate || '');
           setNotes(inv.notes || '');
-          setLines(inv.lines?.length
-            ? inv.lines
-            : [{ id: generateId(), description: '', qty: '1', rate: '' }]
-          );
+          setTerms(getTerms(inv));
+          if (inv.lines?.length) setLines(inv.lines);
         }
       }
     });
   }, [businessId, invoiceId]);
 
-  const total = lines.reduce((sum, l) =>
-    sum + (parseFloat(l.qty) || 0) * (parseFloat(l.rate) || 0), 0
-  );
+  const { total } = getPricing({ lines, ...terms });
 
   const updateLine = (id, field, value) =>
     setLines(prev => prev.map(l => l.id === id ? {
@@ -63,7 +64,7 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
     } : l));
 
   const addLine = () =>
-    setLines(prev => [...prev, { id: generateId(), description: '', qty: '1', rate: '' }]);
+    setLines(prev => [...prev, newLine(biz, generateId())]);
 
   const removeLine = (id) => {
     if (lines.length === 1) return;
@@ -79,8 +80,9 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
       Alert.alert('Incomplete', 'Please fill all item descriptions.');
       return;
     }
-    if (lines.some(l => !(parseFloat(l.qty) > 0)) || total <= 0) {
-      Alert.alert('Check quantities and rates', 'Every line needs a quantity, and the total must be more than zero.');
+    const pricingError = getPricingError(lines, terms);
+    if (pricingError) {
+      Alert.alert('Check the amounts', pricingError);
       return;
     }
 
@@ -153,6 +155,7 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
         customerId: customer.id,
         customerName: customer.displayName,
         lines,
+        ...terms,
         total,
         amountPaid: existingInv?.amountPaid || 0,
         date,
@@ -299,6 +302,11 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
                 </Text>
               </View>
             </View>
+            <LinePricing
+              biz={biz}
+              line={line}
+              onChange={(field, value) => updateLine(line.id, field, value)}
+            />
           </View>
         ))}
 
@@ -307,12 +315,12 @@ export default function SalesInvoiceFormScreen({ route, navigation }) {
           <Text style={styles.addLineText}>Add another item</Text>
         </TouchableOpacity>
 
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>
-            {biz.meta?.currency} {total.toLocaleString()}
-          </Text>
-        </View>
+        <DocumentPricing
+          biz={biz}
+          lines={lines}
+          terms={terms}
+          onChange={setTerms}
+        />
 
         <Text style={styles.label}>Notes</Text>
         <TextInput
@@ -451,13 +459,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center', gap: 8, paddingVertical: 12,
   },
   addLineText: { fontSize: 15, color: colors.primary, fontWeight: '600' },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderTopWidth: 1.5, borderTopColor: colors.border,
-    paddingTop: 16, marginTop: 4, marginBottom: 16,
-  },
-  totalLabel: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 22, fontWeight: '700', color: colors.primary },
   deleteBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8, borderWidth: 1.5, borderColor: colors.danger,

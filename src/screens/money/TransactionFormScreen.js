@@ -83,6 +83,7 @@ if (prefillCustomerId) {
   const cust = b.customers?.find(c => c.id === prefillCustomerId);
   if (cust) {
     setReceiptParty({ ...cust, _type: 'customer' });
+    setPaymentParty({ ...cust, _type: 'customer' }); // a refund
   }
 }
 if (prefillInvoiceId && defaultType === 'receipt') {
@@ -98,6 +99,7 @@ if (prefillSupplierId) {
   const sup = b.suppliers?.find(s => s.id === prefillSupplierId);
   if (sup) {
     setPaymentParty({ ...sup, _type: 'supplier' });
+    setReceiptParty({ ...sup, _type: 'supplier' }); // a refund
   }
 }
 if (prefillInvoiceId && defaultType === 'payment') {

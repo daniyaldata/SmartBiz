@@ -31,6 +31,14 @@ const blocks = [
   route: 'SalesQuotes',
   sub: 'Convert to invoice',
 },
+  {
+    label: 'Sales Returns',
+    icon: 'return-down-back-outline',
+    color: '#10B981',
+    bg: '#ECFDF5',
+    route: 'SalesReturns',
+    sub: 'Credit notes',
+  },
 ];
 
 export default function SalesScreen({ route, navigation }) {

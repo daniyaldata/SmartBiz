@@ -5,6 +5,8 @@ import {
   upsertTransaction, removeTransaction, upsertJournalEntry, removeJournalEntry,
 } from '../src/data/accounting.js';
 import { getPostings, getReports } from '../src/data/ledger.js';
+import { getPricing } from '../src/data/pricing.js';
+import { getReturnableLines, getReturnError, priceReturn } from '../src/data/returns.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -34,7 +36,7 @@ const business = (data = {}) => ({
   suppliers: [{ id: 's1', displayName: 'Traders' }],
   items: [{ id: 'pen', name: 'Pen' }],
   salesInvoices: [], purchaseInvoices: [], transactions: [],
-  journalEntries: [], inventoryWriteOffs: [],
+  journalEntries: [], inventoryWriteOffs: [], salesReturns: [], purchaseReturns: [],
   ...data,
 });
 
@@ -82,6 +84,16 @@ const assertBooksAreSound = (unsaved, range = YEAR) => {
   const positive = (list) => list.filter(n => n > 0).reduce((s, n) => s + n, 0);
   near(bs.receivables, positive(parties('customer', 'customers')), 'receivables');
   near(bs.payables, positive(parties('supplier', 'suppliers')), 'payables');
+  // Cost of goods sold by item agrees with the total
+  const pnl = reports.pnl;
+  near(pnl.cogsBreakdown.reduce((s, r) => s + r.cogs, 0),
+    pnl.totalCOGS - pnl.otherCostRows.reduce((s, r) => s + r.amount, 0), 'cost of goods sold');
+  // The tax report agrees with the sales tax account
+  const taxPosted = getPostings(biz)
+    .filter(p => p.id === 'cap-6' && p.date >= range.startDate && p.date <= range.endDate)
+    .filter(p => !biz.transactions.some(t => // except payments to the tax office
+      t.id === p.source && t.expenseAccountId === 'cap-6'));
+  near(reports.tax.payable, -taxPosted.reduce((s, p) => s + p.amount, 0), 'sales tax');
   bs.inventoryBreakdown.forEach(row =>
     near(row.stock, biz.items.find(i => i.name === row.name).stock, `${row.name} stock`));
   return reports;
@@ -288,10 +300,11 @@ test('a full trading year gives the figures worked out by hand', () => {
 
 test('the books stay balanced for 300 random businesses', () => {
   let seed = 7;
-  const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
   const pick = (list) => list[random(list.length)];
   const day  = () => `2026-${String(1 + random(12)).padStart(2, '0')}-${String(1 + random(28)).padStart(2, '0')}`;
 
+  let returns = 0;
   for (let run = 0; run < 300; run++) {
     let biz = business({
       items: [
@@ -310,13 +323,32 @@ test('the books stay balanced for 300 random businesses', () => {
       };
       const qty = 1 + random(9);
       document.lines = [...lines(qty, amount, pick(['Pen', 'Ink', 'Service'])), ...lines(2, 5, 'Delivery')];
-      document.total = qty * amount + 10;
-      const put = (key) => { biz = { ...biz, [key]: [...biz[key].filter(r => r.id !== id), document] }; };
+      document.lines.forEach(l => { l.discount = pick(['', '5', '33.3']); l.taxRate = pick([0, 5, 18]); });
+      document.discount = pick([undefined, { type: 'percent', value: '10' }, { type: 'amount', value: '3.33' }]);
+      document.pricesIncludeTax = !random(3);
+      document.taxClaimable = !!random(3);
+      document.total = getPricing(document).total;
+      const put = (key) => {
+        // Invoices with returns can't be edited in the app
+        if ([...biz.salesReturns, ...biz.purchaseReturns].some(r => r.invoiceId === id)) return;
+        biz = { ...biz, [key]: [...biz[key].filter(r => r.id !== id), document] };
+      };
       const linkedInvoiceId = pick([null, `x${random(18)}`]);
       const type = pick(['customer', 'supplier']);
       const party = { partyType: type, partyId: type === 'customer' ? pick(['c1', 'c2']) : 's1', date: day() };
       const accountId = pick(['cash', 'bank']);
-      switch (random(9)) {
+      switch (random(12)) {
+        case 9: case 10: case 11: {
+          const kind    = pick(['sales', 'purchase']);
+          const invoice = pick(biz[`${kind}Invoices`]);
+          if (!invoice) break;
+          const { left } = getReturnableLines(biz, kind, invoice)[0];
+          if (left > 0) {
+            biz = makeReturn(biz, kind, `ret${n}`, invoice.id, 1 + random(left),
+              { date: pick([invoice.date, '2026-12-31']), restock: !!random(4) });
+          }
+          break;
+        }
         case 0: case 1: put('salesInvoices'); break;
         case 2: case 3: put('purchaseInvoices'); break;
         case 4: biz = upsertTransaction(biz, receipt(id, amount, { ...party, linkedInvoiceId, accountId })); break;
@@ -337,12 +369,167 @@ test('the books stay balanced for 300 random businesses', () => {
             : { ...biz, inventoryWriteOffs: [...biz.inventoryWriteOffs.filter(w => w.id !== id), { id, itemId: 'pen', date: day(), qty: 1 + random(3) }] };
       }
     }
+    returns += biz.salesReturns.length + biz.purchaseReturns.length;
     assertBooksAreSound(biz);
     assertBooksAreSound(biz, { startDate: '2026-04-01', endDate: '2026-12-31' });
     assert.deepEqual(recalculate(recalculate(biz)), recalculate(biz));
     [...recalculate(biz).salesInvoices, ...recalculate(biz).purchaseInvoices].forEach(inv =>
       assert.ok(inv.amountPaid >= 0 && inv.amountPaid <= inv.total + 0.01));
   }
+  assert.ok(returns > 300, `only ${returns} returns were tested`);
+});
+
+// ─── Tax, discounts and returns ───────────────────────────────────────────────
+
+const GST = [{ id: 'l1', description: 'Pen', qty: '10', rate: '100', taxRate: 18 }];
+const priced = (doc) => ({ ...doc, total: getPricing(doc).total });
+const taxedSale = (extra) => priced({ ...sale('i1', '2026-03-01', 1, 1), lines: GST, ...extra });
+const taxedBill = (extra) => priced({ ...bill('b1', '2026-02-01', 1, 1), lines: GST, ...extra });
+const makeReturn = (biz, type, id, invoiceId, qty, extra = {}) => {
+  const saved   = recalculate(biz);
+  const sales   = type === 'sales';
+  const invoice = saved[sales ? 'salesInvoices' : 'purchaseInvoices'].find(i => i.id === invoiceId);
+  const list    = sales ? 'salesReturns' : 'purchaseReturns';
+  return { ...saved, [list]: [...saved[list], {
+    id, number: '0001', date: '2026-04-01', invoiceId,
+    customerId: invoice.customerId, supplierId: invoice.supplierId,
+    taxClaimable: invoice.taxClaimable, restock: true,
+    ...priceReturn(saved, type, invoice, { 0: qty }), ...extra,
+  }] };
+};
+
+test('tax on sales is owed to the tax office, not income', () => {
+  const { pnl, tax, balanceSheet: bs } = assertBooksAreSound(business({
+    purchaseInvoices: [taxedBill()],                                  // 1000 + 180
+    salesInvoices: [taxedSale({ lines: [{ ...GST[0], rate: '150' }] })], // 1500 + 270
+  }));
+  near(pnl.totalSales, 1500);
+  near(pnl.grossProfit, 500);
+  near(tax.outputTax, 270);
+  near(tax.inputTax, 180);
+  near(tax.payable, 90);
+  near(bs.receivables, 1770);
+  near(bs.payables, 1180);
+  near(bs.otherLiabilities[0].amount, 90);
+});
+
+test('more tax paid than collected is an asset', () => {
+  const { balanceSheet: bs } = assertBooksAreSound(business({ purchaseInvoices: [taxedBill()] }));
+  near(bs.otherAssets.find(r => r.name === 'Sales Tax Refundable').amount, 180);
+  assert.deepEqual(bs.otherLiabilities, []);
+});
+
+test('tax that cannot be claimed back is part of the stock cost', () => {
+  const { balanceSheet: bs, tax } = assertBooksAreSound(business({
+    purchaseInvoices: [taxedBill({ taxClaimable: false })],
+  }));
+  near(bs.inventoryValue, 1180);
+  near(tax.inputTax, 0);
+});
+
+test('paying the tax office clears the liability without touching profit', () => {
+  const { pnl, balanceSheet: bs } = assertBooksAreSound(business({
+    capitalAccounts: [{ id: 'cap-6', name: 'Sales Tax Payable', type: 'liability' }],
+    salesInvoices: [taxedSale()],
+    transactions: [
+      receipt('r1', 1180, { date: '2026-03-02' }),
+      payment('p1', 180, { ...noParty, expenseAccountId: 'cap-6' }),
+    ],
+  }), YEAR);
+  near(pnl.totalExpenses, 0);
+  near(bs.cashOnHand, 1000);
+  assert.deepEqual(bs.otherLiabilities, []);
+});
+
+test('a discount on a bill lowers the cost of the stock', () => {
+  const { balanceSheet: bs } = assertBooksAreSound(business({
+    purchaseInvoices: [taxedBill({ discount: { type: 'amount', value: '100' } })],
+  }));
+  near(bs.inventoryValue, 900);
+  near(bs.payables, 1062);
+});
+
+const traded = () => business({ purchaseInvoices: [taxedBill()], salesInvoices: [taxedSale({
+  lines: [{ ...GST[0], qty: '6', rate: '150' }],                      // 900 + 162, cost 600
+})] });
+
+test('a sales return reverses the sale, its tax and its cost', () => {
+  const biz = makeReturn(traded(), 'sales', 'cn1', 'i1', 2);
+  const { pnl, balanceSheet: bs, tax } = assertBooksAreSound(biz);
+  near(pnl.salesReturns, 300);
+  near(pnl.totalSales, 600);
+  near(pnl.totalCOGS, 400);
+  near(tax.outputTax, 108);
+  near(bs.receivables, 708);
+  assert.equal(recalculate(biz).items[0].stock, 6);
+});
+
+test('damaged goods that are not put back stay in the cost of sales', () => {
+  const biz = makeReturn(traded(), 'sales', 'cn1', 'i1', 2, { restock: false });
+  const { pnl } = assertBooksAreSound(biz);
+  near(pnl.totalCOGS, 600);
+  assert.equal(recalculate(biz).items[0].stock, 4);
+});
+
+test('goods come back at the cost they were sold at, not today\'s average', () => {
+  const biz = traded();
+  biz.purchaseInvoices.push(bill('b2', '2026-03-15', 4, 300));        // average becomes 200
+  const { pnl, balanceSheet: bs } = assertBooksAreSound(makeReturn(biz, 'sales', 'cn1', 'i1', 6));
+  near(pnl.totalCOGS, 0);
+  near(bs.inventoryValue, 2200);
+});
+
+test('returning an oversold item leaves no cost behind', () => {
+  const biz = business({ salesInvoices: [taxedSale()], items: [{ id: 'pen', name: 'Pen', purchasePrice: 80 }] });
+  const { pnl, balanceSheet: bs } = assertBooksAreSound(makeReturn(biz, 'sales', 'cn1', 'i1', 10));
+  near(pnl.totalCOGS, 0);
+  near(bs.oversoldStock, 0);
+  near(bs.receivables, 0);
+});
+
+test('a return on a paid invoice becomes customer credit, cleared by a refund', () => {
+  let biz = makeReturn({ ...traded(), transactions: [receipt('r1', 1062, { linkedInvoiceId: 'i1' })] },
+    'sales', 'cn1', 'i1', 2);
+  const invoice = recalculate(biz).salesInvoices[0];
+  near(invoice.amountPaid, 1062);
+  near(invoice.amountReturned, 354);
+  near(getPartyBalance(biz, 'customer', 'c1'), -354);
+  near(assertBooksAreSound(biz).balanceSheet.customerAdvances, 354);
+  biz = upsertTransaction(biz, payment('p1', 354, { partyType: 'customer', partyId: 'c1' }));
+  near(getPartyBalance(biz, 'customer', 'c1'), 0);
+  assertBooksAreSound(biz);
+});
+
+test('a purchase return reduces what you owe, the stock and the tax claimed', () => {
+  const biz = makeReturn(traded(), 'purchase', 'dn1', 'b1', 3);
+  const { balanceSheet: bs, tax } = assertBooksAreSound(biz);
+  near(bs.payables, 826);
+  near(bs.inventoryValue, 100);
+  near(tax.inputTax, 126);
+  assert.equal(recalculate(biz).items[0].stock, 1);
+});
+
+test('part returns add up to exactly the full invoice', () => {
+  let biz = business({ salesInvoices: [taxedSale({
+    lines: [{ ...GST[0], qty: '3', rate: '33.33', discount: '7' }], discount: { type: 'amount', value: '1.11' },
+  })] });
+  ['a', 'b', 'c'].forEach(id => { biz = makeReturn(biz, 'sales', id, 'i1', 1); });
+  near(getPartyBalance(biz, 'customer', 'c1'), 0);
+  assertBooksAreSound(biz);
+  assert.equal(getReturnableLines(biz, 'sales', recalculate(biz).salesInvoices[0])[0].left, 0);
+});
+
+test('impossible returns are refused', () => {
+  const biz = recalculate(makeReturn(traded(), 'sales', 'cn1', 'i1', 4)); // 8 pens in stock
+  const [invoice] = biz.salesInvoices;
+  const [purchase] = biz.purchaseInvoices;
+  const error = (qty, date = '2026-05-01') => getReturnError(biz, 'sales', invoice, { quantities: { 0: qty }, date });
+  assert.equal(error('2'), null);
+  assert.match(error('3'), /from 0 to 2/);
+  assert.match(error('-1'), /from 0 to 2/);
+  assert.match(error(''), /at least one/);
+  assert.match(error('2', '2026-02-01'), /before the invoice/);
+  assert.match(getReturnError(biz, 'purchase', purchase, { quantities: { 0: '9' }, date: '2026-05-01' }), /Only 8 Pen/);
 });
 
 // ─── Safeguards ───────────────────────────────────────────────────────────────

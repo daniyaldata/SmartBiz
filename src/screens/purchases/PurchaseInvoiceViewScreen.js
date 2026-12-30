@@ -8,10 +8,12 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness,
-  getInvoiceStatus, generateId,
+  getInvoiceStatus, isFullyReturned, generateId,
 } from '../../data/BusinessStore';
 import { generatePurchasePdf } from '../../data/PdfGenerator';
 import { nextNumber } from '../../data/accounting';
+import { PricingSummary, getLineNote } from '../../components/PricingFields';
+import { RETURN_TYPES, getInvoiceReturns, getReturnableLines } from '../../data/returns';
 import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
@@ -49,6 +51,19 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
   const status  = getInvoiceStatus(invoice);
   const st      = STATUS[status];
   const balance = invoice.total - (invoice.amountPaid || 0);
+
+  const returns   = getInvoiceReturns(biz, 'purchase', invoice.id);
+  const canReturn = getReturnableLines(biz, 'purchase', invoice).some(l => l.left > 0);
+  const returned  = invoice.amountReturned || 0;
+
+  // Returns use this invoice's prices, so it can't change underneath them
+  const handleEdit = () => {
+    if (returns.length) {
+      Alert.alert('Cannot edit', 'Items on this invoice were returned. Delete the return first.');
+      return;
+    }
+    navigation.navigate('PurchaseInvoiceForm', { businessId, invoiceId });
+  };
 
   const handleClone = async () => {
     const cloned = {
@@ -101,9 +116,7 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
           BILL-{invoice.number || invoiceId.slice(-4)}
         </Text>
         <TouchableOpacity
-          onPress={() =>
-            navigation.navigate('PurchaseInvoiceForm', { businessId, invoiceId })
-          }
+          onPress={handleEdit}
         >
           <Ionicons name="create-outline" size={22} color={colors.primary} />
         </TouchableOpacity>
@@ -113,7 +126,7 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
 
         {/* Status */}
         <View style={[styles.statusBanner, { backgroundColor: st.bg }]}>
-          <Text style={[styles.statusText, { color: st.text }]}>{st.label}</Text>
+          <Text style={[styles.statusText, { color: st.text }]}>{isFullyReturned(invoice) ? 'Returned' : st.label}</Text>
           {balance > 0 && (
             <Text style={[styles.statusBalance, { color: st.text }]}>
               Balance Due: {cur} {balance.toLocaleString()}
@@ -141,10 +154,16 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
               </Text>
             </View>
           ) : null}
+          {returned > 0 ? (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Returned</Text>
+              <Text style={styles.detailValue}>{cur} {returned.toLocaleString()}</Text>
+            </View>
+          ) : null}
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Amount paid</Text>
             <Text style={[styles.detailValue, { color: '#10B981' }]}>
-              {cur} {(invoice.amountPaid || 0).toLocaleString()}
+              {cur} {((invoice.amountPaid || 0) - returned).toLocaleString()}
             </Text>
           </View>
         </View>
@@ -159,9 +178,12 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
           </View>
           {(invoice.lines || []).map((line, i) => (
             <View key={i} style={styles.lineRow}>
-              <Text style={[styles.lineCell, { flex: 3 }]}>
-                {line.description}
-              </Text>
+              <View style={{ flex: 3 }}>
+                <Text style={styles.lineCell}>{line.description}</Text>
+                {getLineNote(biz, line) ? (
+                  <Text style={styles.lineNote}>{getLineNote(biz, line)}</Text>
+                ) : null}
+              </View>
               <Text style={[styles.lineCell, { textAlign: 'center' }]}>
                 {line.qty} × {(parseFloat(line.rate) || 0).toLocaleString()}
               </Text>
@@ -175,12 +197,7 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
               </Text>
             </View>
           ))}
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={[styles.totalValue, { color: '#EF4444' }]}>
-              {cur} {(invoice.total || 0).toLocaleString()}
-            </Text>
-          </View>
+          <PricingSummary biz={biz} doc={invoice} purchase />
         </View>
 
         {invoice.notes ? (
@@ -202,6 +219,29 @@ export default function PurchaseInvoiceViewScreen({ route, navigation }) {
             <Text style={styles.paymentBtnText}>Record New Payment</Text>
           </TouchableOpacity>
         )}
+
+        {returns.map(ret => (
+          <TouchableOpacity
+            key={ret.id}
+            style={styles.outlineBtn}
+            onPress={() => navigation.navigate('ReturnView', { businessId, type: 'purchase', returnId: ret.id })}
+          >
+            <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+            <Text style={styles.outlineBtnText}>
+              View return {RETURN_TYPES.purchase.prefix}-{ret.number}
+            </Text>
+          </TouchableOpacity>
+        ))}
+
+        {canReturn ? (
+          <TouchableOpacity
+            style={styles.outlineBtn}
+            onPress={() => navigation.navigate('ReturnForm', { businessId, type: 'purchase', invoiceId })}
+          >
+            <Ionicons name="return-down-back-outline" size={20} color={colors.primary} />
+            <Text style={styles.outlineBtnText}>Return Items</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <TouchableOpacity style={styles.outlineBtn} onPress={handleClone}>
           <Ionicons name="copy-outline" size={20} color={colors.primary} />
@@ -253,11 +293,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   lineCell: { flex: 1, fontSize: 14, color: colors.textPrimary },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12,
-  },
-  totalLabel: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 18, fontWeight: '700' },
+  lineNote: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   notesText: { fontSize: 14, color: colors.textSecondary, lineHeight: 22 },
   pdfBtn: {
     backgroundColor: '#EF4444', borderRadius: 13, paddingVertical: 15,

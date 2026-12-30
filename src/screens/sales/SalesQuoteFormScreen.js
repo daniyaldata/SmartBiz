@@ -8,7 +8,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
 import DateField from '../../components/DateField';
+import { LinePricing, DocumentPricing } from '../../components/PricingFields';
 import { todayString } from '../../data/dates';
+import {
+  getPricing, getPricingError, getTerms, newLine, newTerms,
+} from '../../data/pricing';
 import { colors } from '../../theme/colors';
 
 export default function SalesQuoteFormScreen({ route, navigation }) {
@@ -20,9 +24,8 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
   const [date, setDate] = useState(todayString());
   const [expiryDate, setExpiryDate] = useState('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState([
-    { id: generateId(), description: '', qty: '1', rate: '' },
-  ]);
+  const [lines, setLines] = useState([]);
+  const [terms, setTerms] = useState(newTerms());
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
   const [showItemPicker, setShowItemPicker] = useState(false);
   const [activeLineId, setActiveLineId] = useState(null);
@@ -32,6 +35,8 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
   useEffect(() => {
     loadBusiness(businessId).then(b => {
       setBiz(b);
+      setLines([newLine(b, generateId())]);
+      setTerms(newTerms(b));
       if (quoteId) {
         const q = b?.salesQuotes?.find(q => q.id === quoteId);
         if (q) {
@@ -39,18 +44,14 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
           setDate(q.date || '');
           setExpiryDate(q.expiryDate || '');
           setNotes(q.notes || '');
-          setLines(q.lines?.length
-            ? q.lines
-            : [{ id: generateId(), description: '', qty: '1', rate: '' }]
-          );
+          setTerms(getTerms(q));
+          if (q.lines?.length) setLines(q.lines);
         }
       }
     });
   }, [businessId, quoteId]);
 
-  const total = lines.reduce(
-    (sum, l) => sum + (parseFloat(l.qty) || 0) * (parseFloat(l.rate) || 0), 0
-  );
+  const { total } = getPricing({ lines, ...terms });
 
   const updateLine = (id, field, value) =>
     setLines(prev => prev.map(l => l.id === id ? {
@@ -61,7 +62,7 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
     } : l));
 
   const addLine = () =>
-    setLines(prev => [...prev, { id: generateId(), description: '', qty: '1', rate: '' }]);
+    setLines(prev => [...prev, newLine(biz, generateId())]);
 
   const removeLine = (id) => {
     if (lines.length === 1) return;
@@ -75,6 +76,11 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
     }
     if (lines.some(l => !l.description.trim())) {
       Alert.alert('Incomplete', 'Please fill all item descriptions.');
+      return;
+    }
+    const pricingError = getPricingError(lines, terms);
+    if (pricingError) {
+      Alert.alert('Check the amounts', pricingError);
       return;
     }
     setLoading(true);
@@ -94,6 +100,7 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
         customerId: customer.id,
         customerName: customer.displayName,
         lines,
+        ...terms,
         total,
         date,
         expiryDate,
@@ -240,6 +247,11 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
                 </Text>
               </View>
             </View>
+            <LinePricing
+              biz={biz}
+              line={line}
+              onChange={(field, value) => updateLine(line.id, field, value)}
+            />
           </View>
         ))}
 
@@ -248,12 +260,12 @@ export default function SalesQuoteFormScreen({ route, navigation }) {
           <Text style={styles.addLineText}>Add another item</Text>
         </TouchableOpacity>
 
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>
-            {biz.meta?.currency} {total.toLocaleString()}
-          </Text>
-        </View>
+        <DocumentPricing
+          biz={biz}
+          lines={lines}
+          terms={terms}
+          onChange={setTerms}
+        />
 
         <Text style={styles.label}>Notes</Text>
         <TextInput
@@ -391,13 +403,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center', gap: 8, paddingVertical: 12,
   },
   addLineText: { fontSize: 15, color: colors.primary, fontWeight: '600' },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderTopWidth: 1.5, borderTopColor: colors.border,
-    paddingTop: 16, marginTop: 4, marginBottom: 16,
-  },
-  totalLabel: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 22, fontWeight: '700', color: colors.primary },
   deleteBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8, borderWidth: 1.5, borderColor: colors.danger,

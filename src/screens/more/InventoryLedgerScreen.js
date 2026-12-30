@@ -52,6 +52,8 @@ export default function InventoryLedgerScreen({ route, navigation }) {
       case 'opening':     return 'flag-outline';
       case 'purchase':    return 'arrow-down-circle-outline';
       case 'sale':        return 'arrow-up-circle-outline';
+      case 'sale_return':
+      case 'purchase_return': return 'return-down-back-outline';
       case 'writeoff':    return 'alert-circle-outline';
       case 'journal_in':  return 'git-merge-outline';
       case 'journal_out': return 'git-merge-outline';
@@ -64,9 +66,11 @@ export default function InventoryLedgerScreen({ route, navigation }) {
     switch (type) {
       case 'opening':
       case 'purchase':
+      case 'sale_return':
       case 'journal_in':  return '#10B981';
       case 'sale':        return '#3B82F6';
       case 'writeoff':
+      case 'purchase_return':
       case 'journal_out': return '#EF4444';
       case 'cost_adj':    return '#8B5CF6';
       default:            return colors.textSecondary;
@@ -90,9 +94,11 @@ export default function InventoryLedgerScreen({ route, navigation }) {
     switch (type) {
       case 'opening':
       case 'purchase':
+      case 'sale_return':
       case 'journal_in':  return '#ECFDF5';
       case 'sale':        return '#EFF6FF';
       case 'writeoff':
+      case 'purchase_return':
       case 'journal_out': return '#FEF2F2';
       case 'cost_adj':    return '#FAF5FF';
       default:            return colors.background;

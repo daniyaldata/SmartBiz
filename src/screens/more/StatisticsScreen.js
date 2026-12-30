@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness } from '../../data/BusinessStore';
 import { getDateRange } from '../../data/dates';
 import { getReports } from '../../data/ledger';
+import { getTaxSettings } from '../../data/pricing';
 import { colors } from '../../theme/colors';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -17,6 +18,7 @@ const TABS = [
   { id: 'balance',  label: 'Balance Sheet' },
   { id: 'cashflow', label: 'Cash Flow' },
   { id: 'trial',    label: 'Trial Bal.' },
+  { id: 'tax',      label: 'Sales Tax' },
 ];
 
 const PERIODS = [
@@ -124,6 +126,10 @@ export default function StatisticsScreen({ route, navigation }) {
   const bs    = reports?.balanceSheet;
   const flow  = reports?.cashFlow;
   const trial = reports?.trialBalance;
+  const tax   = reports?.tax;
+  const taxSettings = getTaxSettings(biz);
+  const tabs  = TABS.filter(t =>
+    t.id !== 'tax' || taxSettings.enabled || tax?.rows.some(row => row.rate > 0));
 
   const formatDay = (ymd) => {
     const [y, m, d] = ymd.split('-').map(Number);
@@ -160,10 +166,14 @@ export default function StatisticsScreen({ route, navigation }) {
 
       {/* Tabs */}
       <View style={styles.tabBar}>
-        {TABS.map(t => (
+        {tabs.map(t => (
           <TouchableOpacity
             key={t.id}
-            style={[styles.tabBtn, tab === t.id && styles.tabBtnActive]}
+            style={[
+              styles.tabBtn,
+              tabs.length > 4 && { flexBasis: '30%' }, // two rows
+              tab === t.id && styles.tabBtnActive,
+            ]}
             onPress={() => setTab(t.id)}
           >
             <Text style={[styles.tabBtnText, tab === t.id && styles.tabBtnTextActive]}>
@@ -233,15 +243,18 @@ export default function StatisticsScreen({ route, navigation }) {
               <View style={styles.card}>
                 <PnlRow
                   label={'Sales revenue (' + String(stats.invoiceCount) + (stats.invoiceCount !== 1 ? ' invoices)' : ' invoice)')}
-                  value={cur + ' ' + fmt(stats.totalSales)}
+                  value={money(stats.totalSales + stats.salesReturns)}
                   valueColor="#10B981"
                 />
+                {stats.salesReturns ? (
+                  <PnlRow label="Less: sales returns" value={money(-stats.salesReturns)} valueColor="#EF4444" />
+                ) : null}
                 {stats.incomeRows.map(row => (
                   <PnlRow key={row.id} label={row.name} value={money(row.amount)} valueColor="#10B981" />
                 ))}
                 <PnlRow
                   label="Total Revenue"
-                  value={cur + ' ' + fmt(stats.totalSales + stats.otherIncome)}
+                  value={money(stats.totalSales + stats.otherIncome)}
                   valueColor="#10B981"
                   bold highlight="gray"
                 />
@@ -264,7 +277,7 @@ export default function StatisticsScreen({ route, navigation }) {
                     <PnlRow
                       key={item.name}
                       label={item.name + ' (' + String(item.qtySold) + ' units × ' + cur + ' ' + fmt(item.avgCost) + ')'}
-                      value={cur + ' ' + fmt(item.cogs)}
+                      value={money(item.cogs)}
                       valueColor="#D97706"
                       indent
                     />
@@ -275,7 +288,7 @@ export default function StatisticsScreen({ route, navigation }) {
                 ))}
                 <PnlRow
                   label="Total COGS"
-                  value={cur + ' ' + fmt(stats.totalCOGS)}
+                  value={money(stats.totalCOGS)}
                   valueColor="#EF4444"
                   bold highlight="gray"
                 />
@@ -568,6 +581,38 @@ export default function StatisticsScreen({ route, navigation }) {
             </>
           ) : null}
 
+          {/* ── SALES TAX ─────────────────────────────────────────────────── */}
+          {tab === 'tax' ? (
+            <>
+              <Text style={styles.bsNote}>{getPeriodLabel()}</Text>
+              {tax.rows.map(row => (
+                <View key={row.rate}>
+                  <SectionLabel title={row.rate ? taxSettings.name + ' at ' + row.rate + '%' : 'No tax'} />
+                  <View style={styles.card}>
+                    <PnlRow label="Sales before tax" value={money(row.salesNet)} />
+                    {row.rate ? <PnlRow label="Tax charged" value={money(row.outputTax)} valueColor="#EF4444" /> : null}
+                    <PnlRow label="Purchases before tax" value={money(row.purchasesNet)} />
+                    {row.rate ? <PnlRow label="Tax you can claim back" value={money(row.inputTax)} valueColor="#10B981" /> : null}
+                  </View>
+                </View>
+              ))}
+              <SectionLabel title="This period" />
+              <View style={styles.card}>
+                <PnlRow label="Total tax charged" value={money(tax.outputTax)} valueColor="#EF4444" />
+                <PnlRow label="Total tax to claim back" value={money(tax.inputTax)} valueColor="#10B981" />
+                <PnlRow
+                  label={tax.payable >= 0 ? 'Tax to pay' : 'Tax to get back'}
+                  value={money(Math.abs(tax.payable))}
+                  valueColor={tax.payable >= 0 ? '#EF4444' : '#10B981'}
+                  bold highlight="gray"
+                />
+              </View>
+              <Text style={styles.bsNote}>
+                After returns. When you pay the tax office, record a payment and choose Sales Tax Payable.
+              </Text>
+            </>
+          ) : null}
+
         </ScrollView>
       )}
     </SafeAreaView>
@@ -585,7 +630,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
   tabBar: {
-    flexDirection: 'row', backgroundColor: '#fff',
+    flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#fff',
     paddingHorizontal: 12, paddingVertical: 10, gap: 6,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  recalculate, getPartyBalance,
+  SALES_TAX_ACCOUNT_ID, recalculate, getPartyBalance,
   upsertTransaction, removeTransaction,
   upsertJournalEntry, removeJournalEntry,
 } from './accounting';
@@ -43,6 +43,8 @@ export const DEFAULT_CAPITAL_ACCOUNTS = [
   { id: 'cap-3', name: 'Loans Payable',            code: '2500', type: 'liability', group: 'Liabilities',  isDefault: true },
   { id: 'cap-4', name: 'Equipment & Fixed Assets', code: '1500', type: 'asset',     group: 'Fixed Assets', isDefault: true },
   { id: 'cap-5', name: 'Accumulated Depreciation', code: '1600', type: 'asset',     group: 'Fixed Assets', isDefault: true },
+  // Tax charged on sales, less tax on purchases that can be claimed back
+  { id: 'cap-6', name: 'Sales Tax Payable',        code: '2200', type: 'liability', group: 'Liabilities',  isDefault: true },
 ];
 
 export const DEFAULT_BANK_ACCOUNTS = [
@@ -58,13 +60,12 @@ export const createEmptyBusiness = (name, currency = 'PKR') => ({
     currency,
     logo: null,
     createdAt: new Date().toISOString(),
-    version: 3,
+    version: 4,
   },
   settings: {
     pin: null,
     numberFormat: '0,0.00',
     dateFormat: 'DD/MM/YYYY',
-    taxRate: 0,
   },
   bankAccounts:    [...DEFAULT_BANK_ACCOUNTS],
   incomeAccounts:  [...DEFAULT_INCOME_ACCOUNTS],
@@ -73,6 +74,8 @@ export const createEmptyBusiness = (name, currency = 'PKR') => ({
   suppliers:          [],
   items:              [],
   salesInvoices:      [],
+  salesReturns:       [],
+  purchaseReturns:    [],
   purchaseInvoices:   [],
   salesQuotes:        [],
   salesOrders:        [],
@@ -146,7 +149,19 @@ export const deleteBusiness = async (id) => {
 // ─── MIGRATION ────────────────────────────────────────────────────────────────
 
 const migrateBusiness = (biz) => {
-  if (biz.meta?.version >= 3) return biz;
+  if (biz.meta?.version >= 4) return biz;
+  const migrated = biz.meta?.version >= 3 ? { ...biz } : migrateToV3(biz);
+
+  const salesTax = DEFAULT_CAPITAL_ACCOUNTS.find(a => a.id === SALES_TAX_ACCOUNT_ID);
+  if (!(migrated.capitalAccounts || []).some(a => a.id === salesTax.id)) {
+    migrated.capitalAccounts = [...(migrated.capitalAccounts || []), salesTax];
+  }
+
+  migrated.meta = { ...migrated.meta, version: 4 };
+  return migrated;
+};
+
+const migrateToV3 = (biz) => {
   const migrated = biz.meta?.version >= 2 ? { ...biz } : migrateToV2(biz);
 
   if (!migrated.capitalAccounts?.length) {
@@ -221,6 +236,10 @@ export const getInvoiceStatus = (invoice) => {
     return 'due';
   } catch { return 'due'; }
 };
+
+// Everything on the invoice was sent back
+export const isFullyReturned = (invoice) =>
+  invoice.total > 0 && invoice.total - (invoice.amountReturned || 0) < 0.005;
 
 // ─── BALANCE CALCULATORS ──────────────────────────────────────────────────────
 

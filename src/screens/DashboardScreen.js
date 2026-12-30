@@ -12,6 +12,7 @@ import {
   getCashBalance,
   getBankBalance,
 } from '../data/BusinessStore';
+import { RETURN_TYPES } from '../data/returns';
 import { colors } from '../theme/colors';
 
 const fmt = (n) => Math.round(n || 0).toLocaleString();
@@ -69,6 +70,23 @@ export default function DashboardScreen({ route, navigation }) {
         businessId, invoiceId: i.id,
       }),
     })),
+
+    // Returns
+    ...[['sales', '-', '#EF4444'], ['purchase', '+', '#10B981']].flatMap(([type, sign, color]) => {
+      const kind = RETURN_TYPES[type];
+      return (biz[kind.list] || []).map(ret => ({
+        id: 'rt_' + ret.id,
+        date: ret.createdAt || ret.date,
+        icon: 'return-down-back-outline',
+        iconBg: '#FFFBEB',
+        iconColor: '#D97706',
+        title: `${kind.title} ${kind.prefix}-${ret.number}`,
+        sub: ret[kind.partyName] || kind.partyLabel,
+        amount: `${sign} ${cur} ${fmt(ret.total)}`,
+        amountColor: color,
+        onPress: () => navigation.navigate('ReturnView', { businessId, type, returnId: ret.id }),
+      }));
+    }),
 
     // Receipts
     ...(biz.transactions || [])

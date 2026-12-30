@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { loadBusiness, getInvoiceStatus } from '../../data/BusinessStore';
+import { loadBusiness, getInvoiceStatus, isFullyReturned } from '../../data/BusinessStore';
 import { colors } from '../../theme/colors';
 
 const STATUS = {
@@ -89,7 +89,7 @@ export default function PurchaseInvoicesScreen({ route, navigation }) {
                 )}
                 <View style={[styles.badge, { backgroundColor: st.bg }]}>
                   <Text style={[styles.badgeText, { color: st.text }]}>
-                    {st.label}
+                    {isFullyReturned(item) ? 'Returned' : st.label}
                   </Text>
                 </View>
               </View>

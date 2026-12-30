@@ -31,6 +31,10 @@ import PurchaseQuotesScreen from '../screens/purchases/PurchaseQuotesScreen';
 import PurchaseQuoteFormScreen from '../screens/purchases/PurchaseQuoteFormScreen';
 import PurchaseQuoteViewScreen from '../screens/purchases/PurchaseQuoteViewScreen';
 
+import ReturnsScreen from '../screens/returns/ReturnsScreen';
+import ReturnFormScreen from '../screens/returns/ReturnFormScreen';
+import ReturnViewScreen from '../screens/returns/ReturnViewScreen';
+
 import AccountsScreen from '../screens/money/AccountsScreen';
 import AccountLedgerScreen from '../screens/money/AccountLedgerScreen';
 import ReceiptsScreen from '../screens/money/ReceiptsScreen';
@@ -124,6 +128,11 @@ export default function AppNavigator({ route }) {
       <Stack.Screen name="PurchaseQuotes" component={PurchaseQuotesScreen} />
       <Stack.Screen name="PurchaseQuoteForm" component={PurchaseQuoteFormScreen} />
       <Stack.Screen name="PurchaseQuoteView" component={PurchaseQuoteViewScreen} />
+
+      <Stack.Screen name="SalesReturns" component={ReturnsScreen} initialParams={{ type: 'sales' }} />
+      <Stack.Screen name="PurchaseReturns" component={ReturnsScreen} initialParams={{ type: 'purchase' }} />
+      <Stack.Screen name="ReturnForm" component={ReturnFormScreen} />
+      <Stack.Screen name="ReturnView" component={ReturnViewScreen} />
 
       <Stack.Screen name="Accounts" component={AccountsScreen} />
       <Stack.Screen name="AccountLedger" component={AccountLedgerScreen} />

@@ -11,6 +11,8 @@ import {
 } from '../../data/BusinessStore';
 import { generateQuotePdf } from '../../data/PdfGenerator';
 import { nextNumber } from '../../data/accounting';
+import { PricingSummary, getLineNote } from '../../components/PricingFields';
+import { getTerms } from '../../data/pricing';
 import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
@@ -38,7 +40,6 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
     );
   }
 
-  const cur = biz.meta?.currency || 'PKR';
   const isInvoiced = !!quote.convertedToInvoiceId;
 
   const handleConvert = () => {
@@ -63,6 +64,7 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
               supplierId: quote.supplierId,
               supplierName: quote.supplierName,
               lines: quote.lines,
+              ...getTerms(quote),
               total: quote.total,
               amountPaid: 0,
               date: todayString(),
@@ -230,9 +232,12 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
           </View>
           {(quote.lines || []).map((line, i) => (
             <View key={i} style={styles.lineRow}>
-              <Text style={[styles.lineCell, { flex: 3 }]}>
-                {line.description}
-              </Text>
+              <View style={{ flex: 3 }}>
+                <Text style={styles.lineCell}>{line.description}</Text>
+                {getLineNote(biz, line) ? (
+                  <Text style={styles.lineNote}>{getLineNote(biz, line)}</Text>
+                ) : null}
+              </View>
               <Text style={[styles.lineCell, { textAlign: 'center' }]}>
                 {line.qty} × {(parseFloat(line.rate) || 0).toLocaleString()}
               </Text>
@@ -246,12 +251,7 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
               </Text>
             </View>
           ))}
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={[styles.totalValue, { color: '#EF4444' }]}>
-              {cur} {(quote.total || 0).toLocaleString()}
-            </Text>
-          </View>
+          <PricingSummary biz={biz} doc={quote} purchase />
         </View>
 
         {/* Notes */}
@@ -338,12 +338,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   lineCell: { flex: 1, fontSize: 14, color: colors.textPrimary },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    paddingTop: 12, marginTop: 4,
-  },
-  totalLabel: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 18, fontWeight: '700' },
+  lineNote: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   notesText:  { fontSize: 14, color: colors.textSecondary, lineHeight: 22 },
   pdfBtn: {
     backgroundColor: '#EF4444', borderRadius: 13, paddingVertical: 15,
