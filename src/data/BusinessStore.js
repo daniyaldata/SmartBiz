@@ -6,6 +6,7 @@ import {
   upsertJournalEntry, removeJournalEntry,
 } from './accounting';
 import { createBusinessDatabase } from './businessDatabase';
+import { reportError } from './crashReports';
 import { todayString } from './dates';
 
 // ─── DEFAULT ACCOUNTS ────────────────────────────────────────────────────────
@@ -93,6 +94,7 @@ export const createEmptyBusiness = (name, currency = 'PKR') => ({
 const database = createBusinessDatabase({
   openDatabase: () => SQLite.openDatabaseAsync('smartbiz.db'),
   oldStorage: AsyncStorage,
+  onError: (e) => reportError(e, 'Could not copy a business from the old storage'),
 });
 
 // The business in use, kept in memory so that screens open without reading it
@@ -107,7 +109,12 @@ export const getBusinessIndex = () => database.list();
 // Rebuilds all balances, saves, and returns the business exactly as saved.
 // Throws if it couldn't be saved, in which case nothing was changed.
 export const saveBusiness = async (unsaved) => {
-  current = await database.write(recalculate(migrateBusiness(unsaved)));
+  try {
+    current = await database.write(recalculate(migrateBusiness(unsaved)));
+  } catch (e) {
+    reportError(e, 'Could not save a business');
+    throw e;
+  }
   return current;
 };
 

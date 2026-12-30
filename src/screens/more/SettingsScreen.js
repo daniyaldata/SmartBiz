@@ -10,7 +10,10 @@ import { CURRENCIES } from '../../data/currencies';
 import { getTaxSettings, parseRates } from '../../data/pricing';
 import { colors } from '../../theme/colors';
 import { appPin } from '../../data/appPin';
+import { expo } from '../../../app.json';
 import PinLockScreen from '../PinLockScreen';
+
+const { version } = expo;
 
 export default function SettingsScreen({ route, navigation }) {
   const businessId = route?.params?.businessId;
@@ -137,7 +140,7 @@ export default function SettingsScreen({ route, navigation }) {
           </Text>
         </FormCard>
 
-        <Text style={[styles.note, { textAlign: 'center' }]}>SmartBiz · v1.0</Text>
+        <Text style={[styles.note, { textAlign: 'center' }]}>SmartBiz · v{version}</Text>
       </FormScroll>
 
       {pinScreen ? (

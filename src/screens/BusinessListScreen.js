@@ -7,6 +7,7 @@ import {
 } from '../components/ScreenParts';
 import useRestore from '../components/useRestore';
 import { getBusinessIndex, loadBusiness } from '../data/BusinessStore';
+import { reportError } from '../data/crashReports';
 import { dayOf, formatDay } from '../data/dates';
 
 export default function BusinessListScreen({ navigation }) {
@@ -27,7 +28,7 @@ export default function BusinessListScreen({ navigation }) {
     try {
       loaded = business.unreadable ? null : await loadBusiness(business.id);
     } catch (e) {
-      console.log('Could not open business:', e);
+      reportError(e, 'Could not open a business');
     }
     setOpening(false);
     if (!loaded) {

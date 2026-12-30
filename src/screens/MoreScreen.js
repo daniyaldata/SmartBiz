@@ -24,6 +24,7 @@ const SECTIONS = [
     items: [
       { label: 'Settings', sub: 'Name, currency, sales tax and PIN', icon: 'settings-outline', route: 'Settings' },
       { label: 'Backup and restore', sub: 'Keep a safe copy of your data', icon: 'cloud-outline', route: 'BackupRestore' },
+      { label: 'Privacy policy', sub: 'What stays on your phone', icon: 'shield-checkmark-outline', route: 'Privacy' },
     ],
   },
 ];

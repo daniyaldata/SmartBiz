@@ -9,8 +9,10 @@ import BusinessListScreen from './src/screens/BusinessListScreen';
 import CreateBusinessScreen from './src/screens/CreateBusinessScreen';
 import AppNavigator from './src/navigation/AppNavigator';
 import AppLock from './src/components/AppLock';
+import CrashGuard from './src/components/CrashGuard';
 import { appPin } from './src/data/appPin';
 import { getBusinessIndex } from './src/data/BusinessStore';
+import { reportError } from './src/data/crashReports';
 
 const Stack = createStackNavigator();
 
@@ -93,6 +95,7 @@ export default function App() {
         if (await appPin.load() && !businesses.length) await appPin.remove();
         setAppState('ready');
       } catch (e) {
+        reportError(e, 'Could not open the data');
         setError(e.message || 'Please try again.');
         setAppState('failed');
       }
@@ -116,19 +119,21 @@ export default function App() {
   // Normal app
   return (
     <SafeAreaProvider>
-      <AppLock>
-        <NavigationContainer>
-          <Stack.Navigator
-            screenOptions={{ headerShown: false }}
-            initialRouteName={initialRoute}
-          >
-            <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-            <Stack.Screen name="BusinessList" component={BusinessListScreen} />
-            <Stack.Screen name="CreateBusiness" component={CreateBusinessScreen} />
-            <Stack.Screen name="Main" component={AppNavigator} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </AppLock>
+      <CrashGuard>
+        <AppLock>
+          <NavigationContainer>
+            <Stack.Navigator
+              screenOptions={{ headerShown: false }}
+              initialRouteName={initialRoute}
+            >
+              <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+              <Stack.Screen name="BusinessList" component={BusinessListScreen} />
+              <Stack.Screen name="CreateBusiness" component={CreateBusinessScreen} />
+              <Stack.Screen name="Main" component={AppNavigator} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </AppLock>
+      </CrashGuard>
     </SafeAreaProvider>
   );
 }
