@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput,
-  TouchableOpacity, Alert, ActivityIndicator,
-} from 'react-native';
+import { View, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  CardLinks, Headline, ScreenHeader, formatExact, screen,
+} from '../../components/ScreenParts';
+import { Field, FormCard, FormScroll } from '../../components/FormParts';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import { nextNumber } from '../../data/accounting';
 import {
@@ -14,7 +14,6 @@ import { getTaxSettings } from '../../data/pricing';
 import { todayString } from '../../data/dates';
 import { CheckRow } from '../../components/PricingFields';
 import DateField from '../../components/DateField';
-import { colors } from '../../theme/colors';
 
 export default function ReturnFormScreen({ route, navigation }) {
   const { businessId, type, invoiceId } = route.params;
@@ -33,11 +32,7 @@ export default function ReturnFormScreen({ route, navigation }) {
 
   const invoice = biz?.[kind.invoices]?.find(i => i.id === invoiceId);
   if (!invoice) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
+    return <View style={screen.container} />;
   }
 
   const cur    = biz.meta?.currency || 'PKR';
@@ -78,124 +73,49 @@ export default function ReturnFormScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="close" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>New {kind.title}</Text>
-        <TouchableOpacity onPress={handleSave} disabled={saving}>
-          {saving
-            ? <ActivityIndicator size="small" color={colors.primary} />
-            : <Text style={styles.saveBtn}>Save</Text>}
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <Text style={styles.intro}>
-          {invoice[kind.partyName]} · {kind.invoicePrefix}-{invoice.number}
-        </Text>
-
-        <DateField
-          label="Return date"
-          value={date}
-          onChange={setDate}
-          dateFormat={biz.settings?.dateFormat}
+    <SafeAreaView style={screen.container}>
+      <ScreenHeader
+        title="New return"
+        backIcon="close"
+        onBack={() => navigation.goBack()}
+        action={{ label: 'Save', onPress: handleSave, loading: saving, primary: true }}
+      />
+      <FormScroll>
+        <Headline
+          label={kind.note}
+          value={`${cur} ${formatExact(priced.total)}`}
+          caption={`${invoice[kind.partyName]} · ${kind.invoicePrefix}-${invoice.number}${
+            priced.tax ? ` · includes ${getTaxSettings(biz).name} ${formatExact(priced.tax)}` : ''}`}
         />
 
-        <View style={styles.itemsHeader}>
-          <Text style={styles.label}>How many are coming back?</Text>
-          <TouchableOpacity onPress={returnAll}>
-            <Text style={styles.link}>Return all</Text>
-          </TouchableOpacity>
-        </View>
-        {lines.map(line => (
-          <View key={line.lineIndex} style={styles.lineCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.lineName}>{line.description}</Text>
-              <Text style={styles.lineSub}>
-                {line.left} of {line.qty} can be returned
-              </Text>
-            </View>
-            <TextInput
-              style={[styles.input, styles.qtyInput]}
+        <FormCard title="How many are coming back?">
+          {lines.map(line => (
+            <Field
+              key={line.lineIndex}
+              label={line.description}
+              hint={`${line.left} of ${line.qty} can be returned`}
               placeholder="0"
-              placeholderTextColor={colors.textTertiary}
               value={quantities[line.lineIndex] || ''}
               onChangeText={v => setQuantities(prev => ({ ...prev, [line.lineIndex]: v }))}
               keyboardType="numeric"
               editable={line.left > 0}
             />
-          </View>
-        ))}
+          ))}
+          <CardLinks links={[{ label: 'Return all', icon: 'checkmark-done-outline', onPress: returnAll }]} />
+        </FormCard>
 
-        {type === 'sales' ? (
-          <CheckRow
-            label="Put the items back in stock (untick if they are damaged)"
-            checked={restock}
-            onPress={() => setRestock(!restock)}
-          />
-        ) : null}
-
-        <Text style={styles.label}>Reason</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Optional, e.g. wrong size"
-          placeholderTextColor={colors.textTertiary}
-          value={reason}
-          onChangeText={setReason}
-        />
-
-        <View style={styles.totals}>
-          {priced.tax ? (
-            <View style={styles.totalRow}>
-              <Text style={styles.lineSub}>Includes {getTaxSettings(biz).name}</Text>
-              <Text style={styles.lineSub}>{cur} {priced.tax.toLocaleString()}</Text>
-            </View>
+        <FormCard>
+          <DateField compact label="Date" value={date} onChange={setDate} dateFormat={biz.settings?.dateFormat} />
+          <Field label="Reason" value={reason} onChangeText={setReason} placeholder="Optional, e.g. wrong size" />
+          {type === 'sales' ? (
+            <CheckRow
+              label="Put the items back in stock (untick if they are damaged)"
+              checked={restock}
+              onPress={() => setRestock(!restock)}
+            />
           ) : null}
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>{kind.note} total</Text>
-            <Text style={styles.totalValue}>{cur} {priced.total.toLocaleString()}</Text>
-          </View>
-        </View>
-      </ScrollView>
+        </FormCard>
+      </FormScroll>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
-  saveBtn: { fontSize: 16, color: colors.primary, fontWeight: '700' },
-  form: { padding: 16, paddingBottom: 48 },
-  intro: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  label: {
-    fontSize: 12, fontWeight: '700', color: colors.textSecondary,
-    textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 7, marginTop: 16,
-  },
-  itemsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
-  link: { fontSize: 13, color: colors.primary, fontWeight: '600', marginBottom: 7 },
-  lineCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 12,
-    padding: 12, marginBottom: 10, backgroundColor: colors.background,
-  },
-  lineName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  lineSub: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  input: {
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: 11,
-    paddingHorizontal: 13, paddingVertical: 11, fontSize: 15,
-    color: colors.textPrimary, backgroundColor: '#fff',
-  },
-  qtyInput: { width: 80, textAlign: 'center' },
-  totals: { borderTopWidth: 1.5, borderTopColor: colors.border, marginTop: 20, paddingTop: 12 },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
-  totalLabel: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 20, fontWeight: '700', color: colors.primary },
-});

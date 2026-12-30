@@ -1,23 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TextInput,
-  TouchableOpacity, Alert, ActivityIndicator, FlatList,
+  View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { DeleteButton, ScreenHeader, formatExact, screen } from './ScreenParts';
+import { Field, FormCard, FormScroll, SelectField, SelectSheet } from './FormParts';
 import { LinePricing, DocumentPricing } from './PricingFields';
-import ModalSheet from './ModalSheet';
 import DateField from './DateField';
 import { loadBusiness, saveBusiness, generateId } from '../data/BusinessStore';
 import { nextNumber } from '../data/accounting';
 import { todayString } from '../data/dates';
 import { createItemFinder } from '../data/inventoryCost';
-import { INVOICE_TYPES } from '../data/invoiceTypes';
+import { INVOICE_TYPES, QUOTE_TYPES } from '../data/invoiceTypes';
 import {
   getPricing, getPricingError, getTerms, newLine, newTerms,
 } from '../data/pricing';
 import { colors } from '../theme/colors';
+import { orAlert } from './orAlert';
 
 // Items that would go below zero stock, as text to show the user
 const getStockWarnings = (biz, lines, oldLines) => {
@@ -34,9 +34,10 @@ const getStockWarnings = (biz, lines, oldLines) => {
     .map(([item, qty]) => `${item.name}: need ${qty}, only ${item.stock || 0} in stock`);
 };
 
-export default function InvoiceForm({ type, route, navigation }) {
-  const { businessId, invoiceId } = route?.params || {};
-  const kind = INVOICE_TYPES[type];
+// For invoices, bills and, with quote, quotes
+export default function InvoiceForm({ type, quote = false, route, navigation }) {
+  const kind = (quote ? QUOTE_TYPES : INVOICE_TYPES)[type];
+  const { businessId, partyId, [kind.idParam]: invoiceId } = route?.params || {};
 
   const [biz, setBiz]         = useState(null);
   const [saving, setSaving]   = useState(false);
@@ -55,14 +56,15 @@ export default function InvoiceForm({ type, route, navigation }) {
       const invoice = b?.[kind.list]?.find(i => i.id === invoiceId);
       setLines(invoice?.lines?.length ? invoice.lines : [newLine(b, generateId())]);
       setTerms(invoice ? getTerms(invoice) : newTerms(b));
+      const chosen = invoice ? invoice[kind.partyId] : partyId;
+      setParty(b?.[kind.parties]?.find(p => p.id === chosen) || null);
       if (invoice) {
-        setParty(b[kind.parties]?.find(p => p.id === invoice[kind.partyId]) || null);
         setDate(invoice.date || '');
-        setDueDate(invoice.dueDate || '');
+        setDueDate(invoice[kind.dueKey] || '');
         setNotes(invoice.notes || '');
       }
     });
-  }, [businessId, invoiceId, kind]);
+  }, [businessId, invoiceId, partyId, kind]);
 
   if (!biz) {
     return (
@@ -86,6 +88,7 @@ export default function InvoiceForm({ type, route, navigation }) {
     setSaving(true);
     try {
       const invoice = {
+        ...existing,
         id: invoiceId || generateId(),
         number: existing?.number || nextNumber(biz[kind.list]),
         [kind.partyId]: party.id,
@@ -94,7 +97,7 @@ export default function InvoiceForm({ type, route, navigation }) {
         ...terms,
         total: getPricing({ lines, ...terms }).total,
         date,
-        dueDate,
+        [kind.dueKey]: dueDate,
         notes,
         createdAt: existing?.createdAt || new Date().toISOString(),
       };
@@ -113,7 +116,7 @@ export default function InvoiceForm({ type, route, navigation }) {
 
   const handleSave = () => {
     if (!party) {
-      Alert.alert(`Choose a ${kind.partyLabel.toLowerCase()}`, `Who is this ${kind.noun} for?`);
+      Alert.alert(`Choose a ${kind.partyLabel.toLowerCase()}`, `Every ${kind.noun} needs one.`);
       return;
     }
     if (!date) {
@@ -129,7 +132,7 @@ export default function InvoiceForm({ type, route, navigation }) {
       Alert.alert('Check the amounts', pricingError);
       return;
     }
-    const warnings = type === 'sales' ? getStockWarnings(biz, lines, existing?.lines || []) : [];
+    const warnings = type === 'sales' && !quote ? getStockWarnings(biz, lines, existing?.lines || []) : [];
     if (warnings.length) {
       Alert.alert(
         'Not enough stock',
@@ -149,10 +152,10 @@ export default function InvoiceForm({ type, route, navigation }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await saveBusiness({ ...biz, [kind.list]: biz[kind.list].filter(i => i.id !== invoiceId) });
-          navigation.goBack();
-        },
+          navigation.pop(2); // the page behind this one showed it
+        }),
       },
     ]);
   };
@@ -166,20 +169,14 @@ export default function InvoiceForm({ type, route, navigation }) {
         action={{ label: 'Save', onPress: handleSave, loading: saving, primary: true }}
       />
 
-      <ScrollView
-        contentContainerStyle={screen.content}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-      >
+      <FormScroll>
         <View style={styles.card}>
-          <Text style={styles.label}>{kind.partyLabel}</Text>
-          <TouchableOpacity style={styles.picker} onPress={() => setChoosingParty(true)}>
-            <Text style={[styles.pickerText, !party && { color: colors.textSecondary }]} numberOfLines={1}>
-              {party ? party.displayName : `Select a ${kind.partyLabel.toLowerCase()}...`}
-            </Text>
-            <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
-          </TouchableOpacity>
+          <SelectField
+            label={kind.partyLabel}
+            value={party?.displayName}
+            placeholder={`Select a ${kind.partyLabel.toLowerCase()}...`}
+            onPress={() => setChoosingParty(true)}
+          />
           <View style={styles.dates}>
             <View style={styles.date}>
               <DateField
@@ -194,7 +191,7 @@ export default function InvoiceForm({ type, route, navigation }) {
               <DateField
                 compact
                 clearable
-                label="Due date"
+                label={kind.dueLabel}
                 value={dueDate}
                 onChange={setDueDate}
                 placeholder="Optional"
@@ -222,7 +219,7 @@ export default function InvoiceForm({ type, route, navigation }) {
               <TextInput
                 style={[styles.input, { flex: 1 }]}
                 placeholder="Description *"
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={colors.textTertiary}
                 value={line.description}
                 onChangeText={v => updateLine(line.id, { description: v })}
               />
@@ -237,7 +234,7 @@ export default function InvoiceForm({ type, route, navigation }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Qty"
-                  placeholderTextColor={colors.textSecondary}
+                  placeholderTextColor={colors.textTertiary}
                   value={line.qty}
                   onChangeText={v => updateLine(line.id, { qty: v })}
                   keyboardType="numeric"
@@ -248,7 +245,7 @@ export default function InvoiceForm({ type, route, navigation }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Rate"
-                  placeholderTextColor={colors.textSecondary}
+                  placeholderTextColor={colors.textTertiary}
                   value={line.rate}
                   onChangeText={v => updateLine(line.id, { rate: v })}
                   keyboardType="numeric"
@@ -287,65 +284,35 @@ export default function InvoiceForm({ type, route, navigation }) {
           />
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.label}>Notes</Text>
-          <TextInput
-            style={[styles.input, styles.notes]}
-            placeholder="Optional"
-            placeholderTextColor={colors.textSecondary}
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-          />
-        </View>
+        <FormCard>
+          <Field label="Notes" placeholder="Optional" value={notes} onChangeText={setNotes} multiline />
+        </FormCard>
 
         {existing ? <DeleteButton label={`Delete ${kind.noun}`} onPress={handleDelete} /> : null}
-      </ScrollView>
+      </FormScroll>
 
-      <ModalSheet
+      <SelectSheet
         visible={choosingParty}
         onClose={() => setChoosingParty(false)}
         title={`Select ${kind.partyLabel}`}
-      >
-        <FlatList
-          data={biz[kind.parties] || []}
-          keyExtractor={p => p.id}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.option}
-              onPress={() => { setParty(item); setChoosingParty(false); }}
-            >
-              <Text style={styles.optionName}>{item.displayName}</Text>
-              {item.phone ? <Text style={styles.optionSub}>{item.phone}</Text> : null}
-            </TouchableOpacity>
-          )}
-          ListEmptyComponent={<Text style={styles.optionEmpty}>{kind.noParties}</Text>}
-        />
-      </ModalSheet>
-
-      <ModalSheet visible={!!itemLineId} onClose={() => setItemLineId(null)} title="Select Item">
-        <FlatList
-          data={biz.items || []}
-          keyExtractor={i => i.id}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.option}
-              onPress={() => {
-                updateLine(itemLineId, { description: item.name, rate: String(kind.getPrice(item) || '') });
-                setItemLineId(null);
-              }}
-            >
-              <Text style={styles.optionName}>{item.name}</Text>
-              <Text style={styles.optionSub}>
-                {kind.priceLabel} {kind.getPrice(item).toLocaleString()} · {item.stock || 0} in stock
-              </Text>
-            </TouchableOpacity>
-          )}
-          ListEmptyComponent={
-            <Text style={styles.optionEmpty}>No items. Add from More → Inventory Items.</Text>
-          }
-        />
-      </ModalSheet>
+        options={(biz[kind.parties] || []).map(p => ({ id: p.id, label: p.displayName, sub: p.phone, party: p }))}
+        onSelect={option => { setParty(option.party); setChoosingParty(false); }}
+        empty={kind.noParties}
+      />
+      <SelectSheet
+        visible={!!itemLineId}
+        onClose={() => setItemLineId(null)}
+        title="Select Item"
+        options={(biz.items || []).map(item => ({
+          id: item.id, label: item.name, item,
+          sub: `${kind.priceLabel} ${kind.getPrice(item).toLocaleString()} · ${item.stock || 0} in stock`,
+        }))}
+        onSelect={({ item }) => {
+          updateLine(itemLineId, { description: item.name, rate: String(kind.getPrice(item) || '') });
+          setItemLineId(null);
+        }}
+        empty="No items. Add from More → Inventory Items."
+      />
     </SafeAreaView>
   );
 }
@@ -358,11 +325,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5, borderColor: colors.border, borderRadius: 11,
     paddingHorizontal: 12, height: 46, minWidth: 0, fontSize: 15, color: colors.textPrimary,
   },
-  picker: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, height: 46,
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: 11, paddingHorizontal: 12,
-  },
-  pickerText: { flex: 1, fontSize: 15, color: colors.textPrimary },
   // Side by side, or stacked on very small phones
   dates: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 10, marginTop: 14 },
   date: { flexGrow: 1, flexBasis: 140 },
@@ -383,9 +345,4 @@ const styles = StyleSheet.create({
     height: 50, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primary,
   },
   addText: { fontSize: 15, fontWeight: '600', color: colors.primary },
-  notes: { height: 84, paddingTop: 12, textAlignVertical: 'top' },
-  option: { padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
-  optionName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  optionSub: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  optionEmpty: { textAlign: 'center', color: colors.textSecondary, padding: 40, fontSize: 14, lineHeight: 22 },
 });

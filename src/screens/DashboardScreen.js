@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  ActionBar, EmptyState, Headline, Row, Section, formatAmount, screen,
+  ActionBar, EmptyState, HeaderButton, Headline, Row, Section, TabHeader, formatAmount, screen,
 } from '../components/ScreenParts';
 import {
   loadBusiness, getTotalReceivables, getTotalPayables, getCashBalance, getBankBalance,
@@ -105,13 +105,9 @@ export default function DashboardScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={screen.container}>
-      <View style={styles.header}>
-        <Text style={styles.name} numberOfLines={1}>{biz.meta?.name}</Text>
-        <TouchableOpacity style={styles.switchBtn} onPress={() => navigation.navigate('BusinessList')}>
-          <Ionicons name="swap-horizontal-outline" size={18} color={colors.primary} />
-          <Text style={styles.switchText}>Switch</Text>
-        </TouchableOpacity>
-      </View>
+      <TabHeader title={biz.meta?.name}>
+        <HeaderButton label="Switch" icon="swap-horizontal-outline" onPress={() => navigation.navigate('BusinessList')} />
+      </TabHeader>
 
       <ScrollView contentContainerStyle={screen.content} showsVerticalScrollIndicator={false}>
         <TouchableOpacity activeOpacity={0.9} onPress={open('Accounts')}>
@@ -165,17 +161,6 @@ export default function DashboardScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingHorizontal: 16, paddingVertical: 10,
-    backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  name: { flex: 1, fontSize: 22, fontWeight: '700', color: colors.textPrimary },
-  switchBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40,
-    paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.primaryLight,
-  },
-  switchText: { fontSize: 14, fontWeight: '600', color: colors.primary },
   tiles: { flexDirection: 'row', gap: 12 },
   tile: { flex: 1, backgroundColor: '#fff', borderRadius: 16, padding: 16 },
   tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

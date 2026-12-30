@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   ActionBar, EmptyState, Headline, Row, ScreenHeader, Section, formatExact, screen,
 } from './ScreenParts';
-import { PricingSummary, getLineNote } from './PricingFields';
+import DocumentItems from './DocumentItems';
 import {
   loadBusiness, saveBusiness, generateId, getInvoiceBalance, isFullyReturned, isOverdue,
 } from '../data/BusinessStore';
@@ -14,6 +14,7 @@ import { nextNumber } from '../data/accounting';
 import { formatDay, todayString } from '../data/dates';
 import { INVOICE_TYPES, getInvoiceRef } from '../data/invoiceTypes';
 import { RETURN_TYPES, getInvoiceReturns, getReturnableLines } from '../data/returns';
+import { orAlert } from './orAlert';
 
 export default function InvoiceDetail({ type, route, navigation }) {
   const { businessId, invoiceId } = route?.params || {};
@@ -65,7 +66,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
     navigation.navigate(kind.formRoute, { businessId, invoiceId });
   };
 
-  const handleCopy = async () => {
+  const handleCopy = orAlert(async () => {
     const copy = {
       ...invoice,
       id: generateId(),
@@ -78,7 +79,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
     setBiz(await saveBusiness({ ...biz, [kind.list]: [...biz[kind.list], copy] }));
     Alert.alert('Copied', `${getInvoiceRef(type, copy)} was created with the same items.`);
     navigation.replace(kind.viewRoute, { businessId, invoiceId: copy.id });
-  };
+  });
 
   const handleShare = async () => {
     try {
@@ -132,22 +133,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
           {invoice.dueDate ? <Row label="Due date" value={formatDay(invoice.dueDate)} /> : null}
         </Section>
 
-        <Section title="Items">
-          {(invoice.lines || []).map((line, i) => {
-            const qty  = parseFloat(line.qty) || 0;
-            const rate = parseFloat(line.rate) || 0;
-            const note = getLineNote(biz, line);
-            return (
-              <Row
-                key={i}
-                label={line.description}
-                sub={`${qty} × ${formatExact(rate)}${note ? ` · ${note}` : ''}`}
-                value={formatExact(qty * rate)}
-              />
-            );
-          })}
-          <PricingSummary biz={biz} doc={invoice} />
-        </Section>
+        <DocumentItems biz={biz} doc={invoice} />
 
         {returns.length ? (
           <Section title="Returns">

@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SQLite from 'expo-sqlite';
 import {
   SALES_TAX_ACCOUNT_ID, recalculate, getPartyBalance,
   upsertTransaction, removeTransaction,
   upsertJournalEntry, removeJournalEntry,
 } from './accounting';
+import { createBusinessDatabase } from './businessDatabase';
 import { todayString } from './dates';
-
-const BUSINESSES_INDEX_KEY = 'smartbiz_businesses';
 
 // ─── DEFAULT ACCOUNTS ────────────────────────────────────────────────────────
 
@@ -90,61 +90,40 @@ export const createEmptyBusiness = (name, currency = 'PKR') => ({
 
 // ─── STORAGE ─────────────────────────────────────────────────────────────────
 
-export const getBusinessIndex = async () => {
-  try {
-    const raw = await AsyncStorage.getItem(BUSINESSES_INDEX_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-};
+const database = createBusinessDatabase({
+  openDatabase: () => SQLite.openDatabaseAsync('smartbiz.db'),
+  oldStorage: AsyncStorage,
+});
 
-export const saveBusinessIndex = async (index) => {
-  try {
-    await AsyncStorage.setItem(BUSINESSES_INDEX_KEY, JSON.stringify(index));
-  } catch (e) { console.log('saveBusinessIndex error:', e); }
-};
+// The business in use, kept in memory so that screens open without reading it
+// again. Always the same as what is stored. Never change it in place.
+let current = null;
 
-// Rebuilds all balances, saves, and returns the business exactly as saved
+// Every business on this phone. `unreadable` marks one that couldn't be copied
+// from the old storage. Throws if the storage can't be opened, so that this is
+// never mistaken for having no businesses.
+export const getBusinessIndex = () => database.list();
+
+// Rebuilds all balances, saves, and returns the business exactly as saved.
+// Throws if it couldn't be saved, in which case nothing was changed.
 export const saveBusiness = async (unsaved) => {
-  try {
-    const business = recalculate(unsaved);
-    const key = `smartbiz_biz_${business.id}`;
-    await AsyncStorage.setItem(key, JSON.stringify(business));
-    const index = await getBusinessIndex();
-    const existing = index.findIndex(b => b.id === business.id);
-    const entry = {
-      id: business.id,
-      name: business.meta.name,
-      updatedAt: new Date().toISOString(),
-    };
-    if (existing >= 0) index[existing] = entry;
-    else index.push(entry);
-    await saveBusinessIndex(index);
-    return business;
-  } catch (e) {
-    console.log('saveBusiness error:', e);
-    throw e;
-  }
+  current = await database.write(recalculate(migrateBusiness(unsaved)));
+  return current;
 };
 
+// Null if there is no such business. Throws if it can't be read.
 export const loadBusiness = async (id) => {
-  try {
-    const key = `smartbiz_biz_${id}`;
-    const raw = await AsyncStorage.getItem(key);
-    if (!raw) return null;
-    const biz = JSON.parse(raw);
-    return recalculate(migrateBusiness(biz));
-  } catch (e) {
-    console.log('loadBusiness error:', e);
-    return null;
+  if (current?.id !== id) {
+    const stored = await database.read(id);
+    if (!stored) return null;
+    current = recalculate(migrateBusiness(stored));
   }
+  return { ...current }; // a new object, so the screen updates even if only the day changed
 };
 
 export const deleteBusiness = async (id) => {
-  try {
-    await AsyncStorage.removeItem(`smartbiz_biz_${id}`);
-    const index = await getBusinessIndex();
-    await saveBusinessIndex(index.filter(b => b.id !== id));
-  } catch (e) { console.log('deleteBusiness error:', e); }
+  await database.remove(id);
+  if (current?.id === id) current = null;
 };
 
 // ─── MIGRATION ────────────────────────────────────────────────────────────────

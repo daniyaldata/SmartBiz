@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, Modal, ScrollView, TouchableOpacity, ActivityIndicator,
+  View, Text, StyleSheet, Modal, ScrollView, FlatList, TextInput, TouchableOpacity, ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +27,19 @@ export const formatExact = (n) => {
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
 
+export const HeaderButton = ({ label, icon, onPress, primary, loading }) => (
+  <TouchableOpacity
+    style={[styles.headerBtn, primary && { backgroundColor: colors.primary }]}
+    onPress={onPress}
+    disabled={loading}
+  >
+    {icon ? <Ionicons name={icon} size={17} color={colors.primary} /> : null}
+    {loading
+      ? <ActivityIndicator size="small" color={primary ? '#fff' : colors.primary} />
+      : <Text style={[styles.headerBtnText, primary && { color: '#fff' }]}>{label}</Text>}
+  </TouchableOpacity>
+);
+
 // children go on the right, or pass one action: { label, icon, onPress, primary, loading }
 export const ScreenHeader = ({ title, onBack, backIcon = 'arrow-back', action, children }) => (
   <View style={styles.header}>
@@ -35,18 +48,15 @@ export const ScreenHeader = ({ title, onBack, backIcon = 'arrow-back', action, c
     </TouchableOpacity>
     <Text style={styles.title} numberOfLines={1}>{title}</Text>
     {children}
-    {action ? (
-      <TouchableOpacity
-        style={[styles.headerBtn, action.primary && { backgroundColor: colors.primary }]}
-        onPress={action.onPress}
-        disabled={action.loading}
-      >
-        {action.icon ? <Ionicons name={action.icon} size={17} color={colors.primary} /> : null}
-        {action.loading
-          ? <ActivityIndicator size="small" color="#fff" />
-          : <Text style={[styles.headerBtnText, action.primary && { color: '#fff' }]}>{action.label}</Text>}
-      </TouchableOpacity>
-    ) : null}
+    {action ? <HeaderButton {...action} /> : null}
+  </View>
+);
+
+// For the screens in the bottom bar, which have nowhere to go back to
+export const TabHeader = ({ title, children }) => (
+  <View style={styles.header}>
+    <Text style={[styles.title, styles.tabTitle]} numberOfLines={1}>{title}</Text>
+    {children}
   </View>
 );
 
@@ -126,7 +136,7 @@ export const PeriodSheet = ({ visible, options, selected, onSelect, onClose }) =
 // ─── Content ───────────────────────────────────────────────────────────
 
 // The figure the screen is about, with up to three that explain it
-export const Headline = ({ label, value, caption, stats }) => (
+export const Headline = ({ label, value, caption, stats = [] }) => (
   <View style={styles.headline}>
     <Text style={styles.headlineLabel}>{label}</Text>
     <Text style={styles.headlineValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
@@ -180,11 +190,117 @@ export const EmptyState = ({ icon, title, text }) => (
   </View>
 );
 
-export const DeleteButton = ({ label, onPress }) => (
+export const DeleteButton = ({ label, icon = 'trash-outline', onPress }) => (
   <TouchableOpacity style={styles.deleteBtn} onPress={onPress}>
-    <Ionicons name="trash-outline" size={18} color={colors.danger} />
+    <Ionicons name={icon} size={18} color={colors.danger} />
     <Text style={styles.deleteText}>{label}</Text>
   </TouchableOpacity>
+);
+
+// One record in a list. children are shown below, for details or CardLinks.
+export const ListCard = ({ title, sub, extra, extraBad, value, good, badge, note, onPress, children }) => (
+  <TouchableOpacity style={styles.listCard} onPress={onPress} disabled={!onPress}>
+    <View style={styles.listCardTop}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.listTitle} numberOfLines={1}>{title}</Text>
+        {sub ? <Text style={styles.listSub}>{sub}</Text> : null}
+        {extra ? (
+          <Text style={[styles.listSub, extraBad && { color: colors.danger }]}>{extra}</Text>
+        ) : null}
+      </View>
+      <View style={styles.listRight}>
+        {value !== undefined ? (
+          <Text style={[styles.listValue, good && { color: colors.success }]}>{value}</Text>
+        ) : null}
+        {badge ? <Badge {...badge} /> : null}
+        {note ? <Text style={styles.listSub}>{note}</Text> : null}
+      </View>
+    </View>
+    {children}
+  </TouchableOpacity>
+);
+
+// Small actions at the bottom of a ListCard: [{ label, icon, onPress, danger }]
+export const CardLinks = ({ links }) => (
+  <View style={styles.cardLinks}>
+    {links.map(link => (
+      <TouchableOpacity key={link.label} style={styles.cardLink} onPress={link.onPress}>
+        <Ionicons name={link.icon} size={16} color={link.danger ? colors.danger : colors.primary} />
+        <Text style={[styles.cardLinkText, link.danger && { color: colors.danger }]}>{link.label}</Text>
+      </TouchableOpacity>
+    ))}
+  </View>
+);
+
+// Floating button that adds a record. Lists need screen.listContent to clear it.
+export const NewButton = ({ label, onPress }) => (
+  <TouchableOpacity style={styles.newBtn} onPress={onPress}>
+    <Ionicons name="add" size={24} color="#fff" />
+    <Text style={styles.newText}>{label}</Text>
+  </TouchableOpacity>
+);
+
+export const SearchBar = ({ value, onChange, placeholder }) => (
+  <View style={styles.search}>
+    <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
+    <TextInput
+      style={styles.searchInput}
+      value={value}
+      onChangeText={onChange}
+      placeholder={placeholder}
+      placeholderTextColor={colors.textSecondary}
+      autoCorrect={false}
+    />
+    {value ? (
+      <TouchableOpacity onPress={() => onChange('')} accessibilityLabel="Clear search">
+        <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+      </TouchableOpacity>
+    ) : null}
+  </View>
+);
+
+// Places to go: [{ label, sub, icon, onPress }]
+export const Menu = ({ title, items }) => (
+  <View style={styles.card}>
+    {title ? <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{title}</Text></View> : null}
+    {items.map((item, i) => (
+      <TouchableOpacity
+        key={item.label}
+        style={[styles.menuRow, (title || i > 0) && styles.menuDivider]}
+        onPress={item.onPress}
+      >
+        <View style={styles.menuIcon}>
+          <Ionicons name={item.icon} size={20} color={colors.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.menuLabel}>{item.label}</Text>
+          {item.sub ? <Text style={styles.rowSub}>{item.sub}</Text> : null}
+        </View>
+        {item.value ? <Text style={styles.rowAmount}>{item.value}</Text> : null}
+        <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+      </TouchableOpacity>
+    ))}
+  </View>
+);
+
+// A long history shown as one card. Rows are only drawn as they come into view.
+export const History = ({ title, header, entries, renderEntry, empty }) => (
+  <FlatList
+    data={entries}
+    keyExtractor={entry => entry.id}
+    contentContainerStyle={styles.history}
+    ListHeaderComponent={
+      <View style={styles.historyHeader}>
+        {header}
+        <View style={styles.historyTitle}>
+          <Text style={styles.sectionTitle}>{title}</Text>
+        </View>
+      </View>
+    }
+    ListEmptyComponent={<View style={styles.historyRow}><Text style={styles.empty}>{empty}</Text></View>}
+    ListFooterComponent={<View style={styles.historyEnd} />}
+    renderItem={({ item }) => <View style={styles.historyRow}>{renderEntry(item)}</View>}
+  />
 );
 
 export const Section = ({ title, hint, total, empty, children }) => {
@@ -205,16 +321,19 @@ export const Section = ({ title, hint, total, empty, children }) => {
 
 // Shows a whole amount, or any text passed as value. share (0 to 1) draws a bar
 // showing how much of the section this row is.
-export const Row = ({ label, sub, amount, value, share, good, onPress }) => (
+export const Row = ({ label, sub, amount, value, valueSub, share, good, onPress }) => (
   <TouchableOpacity style={styles.row} onPress={onPress} disabled={!onPress}>
     <View style={styles.rowLine}>
       <View style={{ flex: 1 }}>
         <Text style={styles.rowLabel}>{label}</Text>
         {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
       </View>
-      <Text style={[styles.rowAmount, good && { color: colors.success }]}>
-        {value ?? formatAmount(amount)}
-      </Text>
+      <View style={styles.rowRight}>
+        <Text style={[styles.rowAmount, good && { color: colors.success }]}>
+          {value ?? formatAmount(amount)}
+        </Text>
+        {valueSub ? <Text style={styles.rowSub}>{valueSub}</Text> : null}
+      </View>
       {onPress ? <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} /> : null}
     </View>
     {share !== undefined ? (
@@ -276,6 +395,7 @@ export const TrialTable = ({ rows, totalDebit, totalCredit }) => {
 export const screen = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 12, paddingBottom: 48 },
+  listContent: { padding: 16, gap: 12, paddingBottom: 110 },
 });
 
 const styles = StyleSheet.create({
@@ -285,6 +405,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tabTitle: { paddingHorizontal: 8, lineHeight: 44, fontSize: 22 },
   title: { flex: 1, fontSize: 20, fontWeight: '700', color: colors.textPrimary },
   headerBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
@@ -333,6 +454,50 @@ const styles = StyleSheet.create({
   },
   actionLabel: { fontSize: 12, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
 
+  listCard: { backgroundColor: '#fff', borderRadius: 16, padding: 16 },
+  listCardTop: { flexDirection: 'row', gap: 12 },
+  listTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  listSub: { fontSize: 13, color: colors.textSecondary, marginTop: 3 },
+  listRight: { alignItems: 'flex-end', gap: 4 },
+  listValue: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  cardLinks: {
+    flexDirection: 'row', gap: 24, marginTop: 12, paddingTop: 4, marginBottom: -8,
+    borderTopWidth: 1, borderTopColor: colors.border,
+  },
+  cardLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 },
+  cardLinkText: { fontSize: 14, fontWeight: '600', color: colors.primary },
+  newBtn: {
+    position: 'absolute', bottom: 28, right: 20,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: colors.primary, borderRadius: 28, height: 56, paddingLeft: 16, paddingRight: 20,
+    shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 }, elevation: 6,
+  },
+  newText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 14, height: 46,
+  },
+  searchInput: { flex: 1, minWidth: 0, height: 46, fontSize: 15, color: colors.textPrimary },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  menuDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  menuIcon: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryLight,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  menuLabel: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  history: { padding: 16, paddingBottom: 48 },
+  historyHeader: { gap: 12 },
+  historyTitle: {
+    backgroundColor: '#fff', paddingHorizontal: 16, paddingTop: 18, paddingBottom: 12,
+    borderTopLeftRadius: 16, borderTopRightRadius: 16,
+  },
+  historyRow: { backgroundColor: '#fff', paddingHorizontal: 16 },
+  historyEnd: {
+    backgroundColor: '#fff', height: 8,
+    borderBottomLeftRadius: 16, borderBottomRightRadius: 16,
+  },
+
   badge: { borderRadius: 8, paddingHorizontal: 9, paddingVertical: 3 },
   badgeText: { fontSize: 12, fontWeight: '700' },
   emptyState: { alignItems: 'center', gap: 8, paddingTop: 56, paddingHorizontal: 32 },
@@ -350,6 +515,7 @@ const styles = StyleSheet.create({
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowLabel: { fontSize: 14, color: colors.textPrimary },
   rowSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  rowRight: { alignItems: 'flex-end' },
   rowAmount: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   barTrack: { height: 4, borderRadius: 2, backgroundColor: colors.surfaceSecondary, marginTop: 8 },
   barFill: { height: 4, borderRadius: 2, backgroundColor: colors.primary },

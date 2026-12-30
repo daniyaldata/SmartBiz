@@ -92,13 +92,15 @@ const settleInvoices = (biz, partyType) => {
       pool.set(inv[side.invoiceKey], available - applied);
     });
 
+  const returned = new Map();
+  (biz[side.returns] || []).forEach(r => add(returned, r.invoiceId, r.total || 0));
+
   // amountPaid is everything settled, returns included. amountReturned says how
   // much of it was goods rather than money.
   return invoices.map(inv => ({
     ...inv,
     amountPaid:     money(paid.get(inv.id)),
-    amountReturned: money(Math.min(inv.total || 0,
-      sum((biz[side.returns] || []).filter(r => r.invoiceId === inv.id), r => r.total))),
+    amountReturned: money(Math.min(inv.total || 0, returned.get(inv.id) || 0)),
   }));
 };
 
@@ -120,17 +122,28 @@ const getBankAccountBalance = (biz, account) => {
   );
 };
 
+// Every party's balance, added up in one pass and remembered for as long as
+// this version of the business is in use
+const balances = { customer: new WeakMap(), supplier: new WeakMap() };
+
+const getPartyBalances = (biz, partyType) => {
+  const known = balances[partyType].get(biz);
+  if (known) return known;
+
+  const side   = SIDES[partyType];
+  const result = new Map();
+  const add = (id, amount) => result.set(id, (result.get(id) || 0) + (amount || 0));
+  (biz[side.list] || []).forEach(p => add(p.id, p.openingBalance));
+  (biz[side.invoices] || []).forEach(i => add(i[side.invoiceKey], i.total));
+  getSettlements(biz, partyType).forEach(s => add(s.partyId, -s.amount));
+  balances[partyType].set(biz, result);
+  return result;
+};
+
 // Customer: what they owe you. Supplier: what you owe them.
 // Negative means the other side is in advance.
-export const getPartyBalance = (biz, partyType, partyId) => {
-  const side  = SIDES[partyType];
-  const party = (biz[side.list] || []).find(p => p.id === partyId);
-  return money(
-    (party?.openingBalance || 0)
-    + sum((biz[side.invoices] || []).filter(i => i[side.invoiceKey] === partyId), i => i.total)
-    - sum(getSettlements(biz, partyType).filter(s => s.partyId === partyId), s => s.amount)
-  );
-};
+export const getPartyBalance = (biz, partyType, partyId) =>
+  money(getPartyBalances(biz, partyType).get(partyId) || 0);
 
 // ─── Rebuild ──────────────────────────────────────────────────────────────────
 

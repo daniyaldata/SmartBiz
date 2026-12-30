@@ -6,6 +6,7 @@ import {
 } from '../src/data/accounting.js';
 import { getPostings, getReports } from '../src/data/ledger.js';
 import { getPricing } from '../src/data/pricing.js';
+import { getAccountStatement, getPartyStatement } from '../src/data/statements.js';
 import { getReturnableLines, getReturnError, priceReturn } from '../src/data/returns.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -81,6 +82,11 @@ const assertBooksAreSound = (unsaved, range = YEAR) => {
   // The ledger must agree with every balance shown elsewhere in the app
   near(bs.cashOnHand + bs.bankBalance, biz.bankAccounts.reduce((s, a) => s + a.balance, 0), 'bank balances');
   const parties = (type, list) => biz[list].map(p => getPartyBalance(biz, type, p.id));
+  // Every history ends at the balance shown for it
+  const last = (statement) => statement[statement.length - 1]?.balance || 0;
+  biz.customers.forEach(c => near(last(getPartyStatement(biz, 'customer', c.id)), getPartyBalance(biz, 'customer', c.id), 'customer history'));
+  biz.suppliers.forEach(s => near(last(getPartyStatement(biz, 'supplier', s.id)), getPartyBalance(biz, 'supplier', s.id), 'supplier history'));
+  biz.bankAccounts.forEach(a => near(last(getAccountStatement(biz, a.id)), a.balance, 'account history'));
   const positive = (list) => list.filter(n => n > 0).reduce((s, n) => s + n, 0);
   near(bs.receivables, positive(parties('customer', 'customers')), 'receivables');
   near(bs.payables, positive(parties('supplier', 'suppliers')), 'payables');
