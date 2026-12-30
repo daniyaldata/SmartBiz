@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Ionicons } from '@expo/vector-icons';
 import { appPin } from '../data/appPin';
+import { reportError } from '../data/crashReports';
 import { PIN_LENGTH } from '../data/pinLock';
 import { colors } from '../theme/colors';
 
@@ -55,7 +56,7 @@ export default function PinLockScreen({ mode = 'unlock', title, onUnlock, onSetu
       await appPin.forgive();
       onUnlock?.();
     } catch (e) {
-      console.log('Phone unlock failed:', e);
+      reportError(e, 'Phone unlock failed');
     }
   };
 
@@ -117,7 +118,7 @@ export default function PinLockScreen({ mode = 'unlock', title, onUnlock, onSetu
     try {
       await submit(typed.current);
     } catch (e) {
-      console.log('PIN storage failed:', e);
+      reportError(e, 'PIN storage failed');
       refuse('Something went wrong. Please try again.');
     } finally {
       busy.current = false;

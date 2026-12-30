@@ -186,7 +186,7 @@ const copyBusiness = async (db, oldStorage, id, listed) => {
 
 // Returns the businesses that couldn't be copied. They are left untouched and
 // tried again the next time the app starts.
-const copyFromOldStorage = async (db, oldStorage) => {
+const copyFromOldStorage = async (db, oldStorage, onError) => {
   const done = new Set((await db.getAllAsync('SELECT business_id FROM copied_from_old_storage'))
     .map(row => row.business_id));
   // Looks for the businesses themselves, in case one is missing from the index
@@ -207,7 +207,7 @@ const copyFromOldStorage = async (db, oldStorage) => {
     try {
       await copyBusiness(db, oldStorage, id, listed);
     } catch (e) {
-      console.log('Could not copy business from old storage:', e);
+      onError(e);
       failed.push({
         id, name: listed?.name || 'Business', updatedAt: listed?.updatedAt || null, unreadable: true,
       });
@@ -218,7 +218,7 @@ const copyFromOldStorage = async (db, oldStorage) => {
 
 // ─── Access ───────────────────────────────────────────────────────────────────
 
-export const createBusinessDatabase = ({ openDatabase, oldStorage }) => {
+export const createBusinessDatabase = ({ openDatabase, oldStorage, onError = () => {} }) => {
   let opening = null;
   let saved   = null; // what the database holds for the business last used
   let last    = Promise.resolve();
@@ -226,7 +226,7 @@ export const createBusinessDatabase = ({ openDatabase, oldStorage }) => {
   const open = async () => {
     const db = await openDatabase();
     await prepare(db);
-    return { db, failed: await copyFromOldStorage(db, oldStorage) };
+    return { db, failed: await copyFromOldStorage(db, oldStorage, onError) };
   };
 
   // One at a time, so that nothing else runs in the middle of a transaction

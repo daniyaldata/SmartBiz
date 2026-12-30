@@ -10,6 +10,7 @@ import PasswordSheet from '../../components/PasswordSheet';
 import useRestore from '../../components/useRestore';
 import { loadBusiness } from '../../data/BusinessStore';
 import { backups } from '../../data/backups';
+import { reportError } from '../../data/crashReports';
 import { MIN_PASSWORD_LENGTH } from '../../data/backupFile';
 import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
@@ -46,6 +47,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
       await FileSystem.writeAsStringAsync(uri, await backups.make(biz, password), { encoding: 'utf8' });
       setReady({ name, uri });
     } catch (e) {
+      reportError(e, 'Backup failed');
       Alert.alert('Backup failed', e.message);
     } finally {
       setSaving(false);
