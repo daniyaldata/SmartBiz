@@ -82,6 +82,18 @@ export default function SupplierLedgerScreen({ route, navigation }) {
         ref:         t.reference || null,
       })),
 
+    // Returned goods
+    ...(biz.purchaseReturns || [])
+      .filter(r => r.supplierId === supplierId)
+      .map(r => ({
+        id:          r.id,
+        date:        r.date,
+        description: `Return DN-${r.number}`,
+        type:        'return',
+        debit:       r.total || 0,
+        credit:      0,
+      })),
+
     // Journal entries
     ...(biz.journalEntries || []).flatMap(je =>
       (je.lines || [])
@@ -122,6 +134,7 @@ export default function SupplierLedgerScreen({ route, navigation }) {
     if (type === 'invoice') return 'document-text-outline';
     if (type === 'payment') return 'arrow-up-circle-outline';
     if (type === 'journal') return 'book-outline';
+    if (type === 'return')  return 'return-down-back-outline';
     return 'ellipse-outline';
   };
 

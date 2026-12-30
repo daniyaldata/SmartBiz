@@ -83,6 +83,18 @@ export default function CustomerLedgerScreen({ route, navigation }) {
         ref:         t.reference || null,
       })),
 
+    // Returned goods
+    ...(biz.salesReturns || [])
+      .filter(r => r.customerId === customerId)
+      .map(r => ({
+        id:          r.id,
+        date:        r.date,
+        description: `Return CN-${r.number}`,
+        type:        'return',
+        debit:       0,
+        credit:      r.total || 0,
+      })),
+
     // Journal entries
     ...(biz.journalEntries || []).flatMap(je =>
       (je.lines || [])
@@ -123,6 +135,7 @@ export default function CustomerLedgerScreen({ route, navigation }) {
     if (type === 'invoice') return 'document-text-outline';
     if (type === 'receipt') return 'arrow-down-circle-outline';
     if (type === 'journal') return 'book-outline';
+    if (type === 'return')  return 'return-down-back-outline';
     return 'ellipse-outline';
   };
 

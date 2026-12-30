@@ -9,6 +9,19 @@ export const toDateString = (date) =>
 
 export const todayString = () => toDateString(new Date());
 
+// The local day of a YYYY-MM-DD date or a full timestamp
+export const dayOf = (value) =>
+  (!value || value.length === 10 ? value || '' : toDateString(new Date(value)));
+
+// "5 Dec 2026". Not new Date(text), which reads the text as UTC.
+export const formatDay = (ymd) => {
+  if (!ymd) return 'No date';
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+  });
+};
+
 // First and last day of a report period, both inclusive. Weeks start on Monday.
 export const getDateRange = (period, now = new Date()) => {
   const y = now.getFullYear();

@@ -6,6 +6,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness } from '../../data/BusinessStore';
+import { CheckRow } from '../../components/PricingFields';
+import { getTaxSettings, parseRates } from '../../data/pricing';
 import { colors } from '../../theme/colors';
 import * as SecureStore from 'expo-secure-store';
 import PinLockScreen from '../PinLockScreen';
@@ -18,6 +20,8 @@ export default function SettingsScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('PKR');
+  const [tax, setTax] = useState(getTaxSettings());
+  const [ratesText, setRatesText] = useState('');
   const [pinEnabled, setPinEnabled] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
 
@@ -26,6 +30,8 @@ export default function SettingsScreen({ route, navigation }) {
       setBiz(b);
       setName(b?.meta?.name || '');
       setCurrency(b?.meta?.currency || 'PKR');
+      setTax(getTaxSettings(b));
+      setRatesText(getTaxSettings(b).rates.join(', '));
     });
   }, [businessId]);
 
@@ -65,11 +71,17 @@ export default function SettingsScreen({ route, navigation }) {
   };
 
   const handleSave = async () => {
+    const rates = parseRates(ratesText);
+    if (!rates || (tax.enabled && !rates.length)) {
+      Alert.alert('Check the tax rates', 'Enter percentages like 18, or 18, 5 for more than one.');
+      return;
+    }
     setLoading(true);
     try {
       const updated = {
         ...biz,
         meta: { ...biz.meta, name, currency },
+        settings: { ...biz.settings, tax: { ...tax, name: tax.name.trim() || 'GST', rates } },
       };
       await saveBusiness(updated);
       Alert.alert('Saved', 'Business details updated.');
@@ -132,6 +144,57 @@ export default function SettingsScreen({ route, navigation }) {
               </TouchableOpacity>
             ))}
           </View>
+        </View>
+
+        {/* ── SALES TAX ── */}
+        <Text style={styles.sectionLabel}>Sales tax</Text>
+        <View style={styles.card}>
+          <CheckRow
+            label="I charge sales tax"
+            checked={tax.enabled}
+            onPress={() => setTax({ ...tax, enabled: !tax.enabled })}
+          />
+          {tax.enabled ? (
+            <>
+              <Text style={styles.label}>Tax name</Text>
+              <TextInput
+                style={styles.input}
+                value={tax.name}
+                onChangeText={v => setTax({ ...tax, name: v })}
+                placeholder="GST, VAT, Sales Tax..."
+                placeholderTextColor={colors.textTertiary}
+              />
+              <Text style={styles.label}>Rates (%)</Text>
+              <TextInput
+                style={styles.input}
+                value={ratesText}
+                onChangeText={setRatesText}
+                placeholder="e.g. 18, 5 — the first is used by default"
+                placeholderTextColor={colors.textTertiary}
+              />
+              <Text style={styles.label}>Tax registration number</Text>
+              <TextInput
+                style={styles.input}
+                value={tax.number}
+                onChangeText={v => setTax({ ...tax, number: v })}
+                placeholder="Printed on your invoices (optional)"
+                placeholderTextColor={colors.textTertiary}
+              />
+              <CheckRow
+                label="My prices already include tax"
+                checked={tax.pricesIncludeTax}
+                onPress={() => setTax({ ...tax, pricesIncludeTax: !tax.pricesIncludeTax })}
+              />
+              <CheckRow
+                label="I can claim back tax I pay to suppliers"
+                checked={tax.claimInputTax}
+                onPress={() => setTax({ ...tax, claimInputTax: !tax.claimInputTax })}
+              />
+              <Text style={styles.menuSub}>
+                Changes apply to new invoices only. Ask your accountant which rates apply to you.
+              </Text>
+            </>
+          ) : null}
         </View>
 
         {/* ── DATA ── */}

@@ -5,7 +5,9 @@
 // record's postings add up to zero, so the balance sheet check is a real test:
 // it fails if any record is one-sided.
 
+import { SALES_TAX_ACCOUNT_ID } from './accounting.js';
 import { getAllItemLedgers, getCostOfGoodsSold } from './inventoryCost.js';
+import { getPricing } from './pricing.js';
 
 // Opening balances have no date, so they sort before every real one
 const OPENING = '';
@@ -48,10 +50,12 @@ export const getPostings = (biz) => {
   };
   const capital = (id, name) => ({
     kind: 'capital', id, name: capitals.get(id)?.name || name || 'Capital',
-    group: capitals.get(id)?.type || 'equity',
+    group: id === SALES_TAX_ACCOUNT_ID ? 'liability' : capitals.get(id)?.type || 'equity',
   });
 
   const SALES          = { kind: 'sales', id: 'sales', name: 'Sales' };
+  const SALES_RETURNS  = { kind: 'sales', id: 'sales-returns', name: 'Sales Returns' };
+  const SALES_TAX      = capital(SALES_TAX_ACCOUNT_ID, 'Sales Tax Payable');
   const STOCK_COGS     = { kind: 'cogs', id: 'stock-cogs', name: 'Cost of stock sold' };
   const NON_STOCK      = { kind: 'expense', id: 'non-stock', name: 'Bills not linked to stock' };
   const WRITE_OFF      = expense('exp-13', 'Inventory Write-off Loss');
@@ -70,7 +74,7 @@ export const getPostings = (biz) => {
 
   // Stock movements. Purchases and journals are only half posted here: their
   // other half comes from the bill or journal itself.
-  const stockOnBill = new Map();
+  const stockOnBill = new Map(); // bill or purchase return → value of its stock items
   getAllItemLedgers(biz).forEach(({ entries }, itemId) => entries.forEach(e => {
     const stock = inventory(itemId);
     const qty   = e.qtyIn - e.qtyOut;
@@ -85,6 +89,16 @@ export const getPostings = (biz) => {
       case 'sale':
         post(e.date, e.sourceId, stock, -e.lineValue, { qty });
         post(e.date, e.sourceId, STOCK_COGS, e.lineValue);
+        break;
+      case 'sale_return':
+        post(e.date, e.sourceId, stock, e.lineValue, { qty });
+        post(e.date, e.sourceId, STOCK_COGS, -e.lineValue);
+        break;
+      case 'purchase_return':
+        // The supplier's credit can differ from what the stock was valued at
+        post(e.date, e.sourceId, stock, -e.lineValue, { qty });
+        post(e.date, e.sourceId, REVALUATION, e.lineValue - e.credit);
+        stockOnBill.set(e.sourceId, (stockOnBill.get(e.sourceId) || 0) + e.credit);
         break;
       case 'writeoff':
         post(e.date, e.sourceId, stock, -e.lineValue, { qty });
@@ -102,14 +116,32 @@ export const getPostings = (biz) => {
 
   (biz.salesInvoices || []).forEach(inv => {
     post(inv.date, inv.id, customer(inv.customerId, inv.customerName), inv.total || 0);
-    post(inv.date, inv.id, SALES, -(inv.total || 0));
+    const { tax } = getPricing(inv);
+    post(inv.date, inv.id, SALES_TAX, -tax);
+    post(inv.date, inv.id, SALES, tax - (inv.total || 0));
   });
 
   (biz.purchaseInvoices || []).forEach(inv => {
     const total = inv.total || 0;
     post(inv.date, inv.id, supplier(inv.supplierId, inv.supplierName), -total);
-    const nonStock = total - (stockOnBill.get(inv.id) || 0);
+    const tax = inv.taxClaimable === false ? 0 : getPricing(inv).tax;
+    post(inv.date, inv.id, SALES_TAX, tax);
+    const nonStock = total - tax - (stockOnBill.get(inv.id) || 0);
     if (Math.abs(nonStock) > 1e-6) post(inv.date, inv.id, NON_STOCK, nonStock);
+  });
+
+  (biz.salesReturns || []).forEach(ret => {
+    post(ret.date, ret.id, customer(ret.customerId, ret.customerName), -ret.total);
+    post(ret.date, ret.id, SALES_TAX, ret.tax);
+    post(ret.date, ret.id, SALES_RETURNS, ret.total - ret.tax);
+  });
+
+  (biz.purchaseReturns || []).forEach(ret => {
+    const tax = ret.taxClaimable === false ? 0 : ret.tax;
+    post(ret.date, ret.id, supplier(ret.supplierId, ret.supplierName), ret.total);
+    post(ret.date, ret.id, SALES_TAX, -tax);
+    const nonStock = ret.total - tax - (stockOnBill.get(ret.id) || 0);
+    if (Math.abs(nonStock) > 1e-6) post(ret.date, ret.id, NON_STOCK, -nonStock);
   });
 
   // What a receipt or payment was for
@@ -184,7 +216,9 @@ const getProfitAndLoss = (biz, postings, startDate, endDate) => {
     .map(a => ({ name: a.name, amount: a.amount * sign, id: a.id }))
     .sort((a, b) => b.amount - a.amount);
 
-  const totalSales   = sum(rows('sales', -1), r => r.amount);
+  const salesRows    = rows('sales', -1);
+  const totalSales   = sum(salesRows, r => r.amount);
+  const salesReturns = -sum(salesRows.filter(r => r.id === 'sales-returns'), r => r.amount);
   const incomeRows   = rows('income', -1);
   const otherIncome  = sum(incomeRows, r => r.amount);
   const costRows     = rows('cogs', 1);
@@ -196,7 +230,7 @@ const getProfitAndLoss = (biz, postings, startDate, endDate) => {
   const margin = (profit) => (totalSales > 0 ? (profit / totalSales) * 100 : 0).toFixed(1);
 
   return {
-    totalSales,
+    totalSales, salesReturns,
     invoiceCount: (biz.salesInvoices || [])
       .filter(i => i.date >= startDate && i.date <= endDate).length,
     incomeRows, otherIncome,
@@ -217,7 +251,7 @@ const getBalanceSheet = (biz, postings, asOf) => {
   const credits  = (list) => -sum(list.filter(a => a.amount < 0), a => a.amount);
   const capitalRows = (group, sign) => of('capital')
     .filter(a => a.group === group && isMaterial(a))
-    .map(a => ({ name: a.name, amount: a.amount * sign }));
+    .map(a => ({ id: a.id, name: a.name, amount: a.amount * sign }));
 
   const suspense    = sum(of('suspense'), a => a.amount);
   const cashOnHand  = sum(of('bank').filter(a => a.group === 'cash'), a => a.amount);
@@ -231,7 +265,11 @@ const getBalanceSheet = (biz, postings, asOf) => {
   const oversoldStock    = credits(of('inventory'));
 
   const otherAssets      = capitalRows('asset', 1);
-  const otherLiabilities = capitalRows('liability', -1);
+  // More tax paid to suppliers than collected: the tax office owes you
+  const isRefund = (row) => row.id === SALES_TAX_ACCOUNT_ID && row.amount < 0;
+  const otherLiabilities = capitalRows('liability', -1).filter(row => !isRefund(row));
+  capitalRows('liability', -1).filter(isRefund)
+    .forEach(row => otherAssets.push({ name: 'Sales Tax Refundable', amount: -row.amount }));
   const equityRows       = capitalRows('equity', -1);
   if (suspense > EPSILON)  otherAssets.push({ name: 'Uncategorised payments', amount: suspense });
   if (suspense < -EPSILON) otherLiabilities.push({ name: 'Uncategorised receipts', amount: -suspense });
@@ -292,6 +330,36 @@ const getCashFlow = (postings, startDate, endDate) => {
   return { opening, inRows, outRows, totalIn, totalOut, net: totalIn - totalOut, closing: opening + totalIn - totalOut };
 };
 
+// ─── Sales tax ────────────────────────────────────────────────────────────────
+
+// Tax charged and tax that can be claimed back, by rate, less returns
+const getTaxReport = (biz, startDate, endDate) => {
+  const byRate = new Map();
+  const add = (list, sign, netKey, taxKey) => (list || [])
+    .filter(d => d.date >= startDate && d.date <= endDate && d.taxClaimable !== false)
+    .forEach(doc => {
+      // Returns keep their own amounts; invoices are worked out from their lines
+      const lines = doc.invoiceId ? doc.lines : getPricing(doc).lines;
+      lines.forEach(l => {
+        const row = byRate.get(l.taxRate) ||
+          { rate: l.taxRate, salesNet: 0, outputTax: 0, purchasesNet: 0, inputTax: 0 };
+        row[netKey] += sign * l.net;
+        row[taxKey] += sign * l.tax;
+        byRate.set(l.taxRate, row);
+      });
+    });
+  const charged = (list) => (list || []).map(d => ({ ...d, taxClaimable: true }));
+  add(charged(biz.salesInvoices), 1, 'salesNet', 'outputTax');
+  add(charged(biz.salesReturns), -1, 'salesNet', 'outputTax');
+  add(biz.purchaseInvoices, 1, 'purchasesNet', 'inputTax');
+  add(biz.purchaseReturns, -1, 'purchasesNet', 'inputTax');
+
+  const rows      = [...byRate.values()].sort((a, b) => b.rate - a.rate);
+  const outputTax = sum(rows, r => r.outputTax);
+  const inputTax  = sum(rows, r => r.inputTax);
+  return { rows, outputTax, inputTax, payable: outputTax - inputTax };
+};
+
 // ─── Trial balance ────────────────────────────────────────────────────────────
 
 const CONTROL_ACCOUNTS = {
@@ -300,12 +368,19 @@ const CONTROL_ACCOUNTS = {
   inventory: 'Inventory',
 };
 
+// The usual order: what you own, what you owe, equity, income, then costs
+const TRIAL_ORDER = [
+  'bank', 'customer', 'inventory', 'supplier', 'capital', 'openingEquity', 'suspense',
+  'sales', 'income', 'cogs', 'expense',
+];
+
 const getTrialBalance = (postings, asOf) => {
   const rows = balancesByAccount(
     postings.filter(p => p.date <= asOf).map(p => (CONTROL_ACCOUNTS[p.kind]
       ? { ...p, id: p.kind, name: CONTROL_ACCOUNTS[p.kind] } : p))
   )
     .filter(isMaterial)
+    .sort((a, b) => TRIAL_ORDER.indexOf(a.kind) - TRIAL_ORDER.indexOf(b.kind))
     .map(a => ({ name: a.name, debit: Math.max(a.amount, 0), credit: Math.max(-a.amount, 0) }));
   return {
     rows,
@@ -323,5 +398,6 @@ export const getReports = (biz, { startDate, endDate }) => {
     balanceSheet: getBalanceSheet(biz, postings, endDate),
     cashFlow:     getCashFlow(postings, startDate, endDate),
     trialBalance: getTrialBalance(postings, endDate),
+    tax:          getTaxReport(biz, startDate, endDate),
   };
 };

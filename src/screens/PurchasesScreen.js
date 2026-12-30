@@ -16,7 +16,7 @@ const blocks = [
     sub: 'Manage & view ledgers',
   },
   {
-    label: 'Purchase Invoices',
+    label: 'Purchase Bills',
     icon: 'document-text-outline',
     color: '#EF4444',
     bg: '#FEF2F2',
@@ -31,6 +31,14 @@ const blocks = [
   route: 'PurchaseQuotes',
   sub: 'Convert to invoice',
 },
+  {
+    label: 'Purchase Returns',
+    icon: 'return-down-back-outline',
+    color: '#10B981',
+    bg: '#ECFDF5',
+    route: 'PurchaseReturns',
+    sub: 'Debit notes',
+  },
 ];
 
 export default function PurchasesScreen({ route, navigation }) {

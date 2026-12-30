@@ -8,6 +8,9 @@
 
 import { createItemFinder, getAllItemLedgers } from './inventoryCost.js';
 
+// The account that tax on invoices and bills is posted to
+export const SALES_TAX_ACCOUNT_ID = 'cap-6';
+
 const sum = (list, pick) => list.reduce((total, x) => total + (pick(x) || 0), 0);
 const roundTo = (n, places) => Number(n.toFixed(places)) || 0;
 const money = (n) => roundTo(n, 2);
@@ -16,12 +19,12 @@ const journalLines = (biz) => (biz.journalEntries || []).flatMap(je => je.lines 
 
 export const SIDES = {
   customer: {
-    list: 'customers', invoices: 'salesInvoices', invoiceKey: 'customerId',
+    list: 'customers', invoices: 'salesInvoices', returns: 'salesReturns', invoiceKey: 'customerId',
     linkedKey: 'linkedCustomerId', settledBy: 'receipt', refundedBy: 'payment',
     settles: (line) => (line.credit || 0) - (line.debit || 0),
   },
   supplier: {
-    list: 'suppliers', invoices: 'purchaseInvoices', invoiceKey: 'supplierId',
+    list: 'suppliers', invoices: 'purchaseInvoices', returns: 'purchaseReturns', invoiceKey: 'supplierId',
     linkedKey: 'linkedSupplierId', settledBy: 'payment', refundedBy: 'receipt',
     settles: (line) => (line.debit || 0) - (line.credit || 0),
   },
@@ -46,6 +49,9 @@ const getSettlements = (biz, partyType) => {
         invoiceId: l.linkedInvoiceId || null,
         amount:    side.settles(l),
       })),
+    ...(biz[side.returns] || []).map(r => ({
+      partyId: r[side.invoiceKey], invoiceId: r.invoiceId, amount: r.total || 0,
+    })),
   ];
 };
 
@@ -86,7 +92,14 @@ const settleInvoices = (biz, partyType) => {
       pool.set(inv[side.invoiceKey], available - applied);
     });
 
-  return invoices.map(inv => ({ ...inv, amountPaid: money(paid.get(inv.id)) }));
+  // amountPaid is everything settled, returns included. amountReturned says how
+  // much of it was goods rather than money.
+  return invoices.map(inv => ({
+    ...inv,
+    amountPaid:     money(paid.get(inv.id)),
+    amountReturned: money(Math.min(inv.total || 0,
+      sum((biz[side.returns] || []).filter(r => r.invoiceId === inv.id), r => r.total))),
+  }));
 };
 
 // ─── Account balances ─────────────────────────────────────────────────────────
@@ -123,9 +136,9 @@ export const getPartyBalance = (biz, partyType, partyId) => {
 
 // Remember which item each invoice line refers to, so that renaming an item
 // doesn't disconnect it from its history
-const linkLinesToItems = (biz, invoices) => {
+const linkLinesToItems = (biz, documents) => {
   const findItem = createItemFinder(biz);
-  return (invoices || []).map(inv => ({
+  return (documents || []).map(inv => ({
     ...inv,
     lines: (inv.lines || []).map(line => {
       const itemId = findItem(line)?.id || null;
@@ -139,6 +152,8 @@ export const recalculate = (business) => {
     ...business,
     salesInvoices:    linkLinesToItems(business, business.salesInvoices),
     purchaseInvoices: linkLinesToItems(business, business.purchaseInvoices),
+    salesReturns:     linkLinesToItems(business, business.salesReturns),
+    purchaseReturns:  linkLinesToItems(business, business.purchaseReturns),
   };
   biz.salesInvoices    = settleInvoices(biz, 'customer');
   biz.purchaseInvoices = settleInvoices(biz, 'supplier');
@@ -183,6 +198,7 @@ export const nextNumber = (documents) => {
 // True if any record uses this account, customer, supplier or item. Deleting
 // it would remove money or stock from the reports.
 export const isInUse = (biz, id) =>
+  id === SALES_TAX_ACCOUNT_ID ||
   (biz.transactions || []).some(t => [
     t.accountId, t.fromAccountId, t.toAccountId, t.partyId,
     t.incomeAccountId, t.expenseAccountId,
