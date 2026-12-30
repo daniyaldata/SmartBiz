@@ -24,6 +24,7 @@ SmartBiz keeps the books for shops, traders and small businesses, on your phone 
 **Know where your money is**
 • Cash, bank and mobile wallet accounts
 • What each customer owes you, and what you owe suppliers
+• Payment reminders on WhatsApp, and statements to share
 • Receipts, payments and transfers
 
 **Know what you really earn**

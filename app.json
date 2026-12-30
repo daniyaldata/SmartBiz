@@ -40,6 +40,14 @@
       ],
       "expo-sqlite",
       "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a logo for your invoices.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-status-bar",
       "expo-font",
       [
@@ -52,6 +60,11 @@
         }
       ],
       "@sentry/react-native"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "8cbb8bea-943c-406a-ba15-69e7bf3809d6"
+      }
+    }
   }
 }

@@ -14,6 +14,7 @@ import MoreScreen from '../screens/MoreScreen';
 import CustomersScreen from '../screens/sales/CustomersScreen';
 import CustomerFormScreen from '../screens/sales/CustomerFormScreen';
 import CustomerLedgerScreen from '../screens/sales/CustomerLedgerScreen';
+import StatementScreen from '../screens/StatementScreen';
 import SalesInvoicesScreen from '../screens/sales/SalesInvoicesScreen';
 import SalesInvoiceFormScreen from '../screens/sales/SalesInvoiceFormScreen';
 import SalesInvoiceViewScreen from '../screens/sales/SalesInvoiceViewScreen';
@@ -134,6 +135,8 @@ export default function AppNavigator({ route }) {
       <Stack.Screen name="PurchaseReturns" component={ReturnsScreen} initialParams={{ type: 'purchase' }} />
       <Stack.Screen name="ReturnForm" component={ReturnFormScreen} />
       <Stack.Screen name="ReturnView" component={ReturnViewScreen} />
+
+      <Stack.Screen name="Statement" component={StatementScreen} />
 
       <Stack.Screen name="Accounts" component={AccountsScreen} />
       <Stack.Screen name="AccountLedger" component={AccountLedgerScreen} />

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { DeleteButton, ScreenHeader, formatExact, screen } from '../../components/ScreenParts';
+import { ActionBar, DeleteButton, ScreenHeader, formatExact, screen } from '../../components/ScreenParts';
 import {
   Choices, Field, FormCard, FormScroll, SelectField, SelectSheet, SideBySide,
 } from '../../components/FormParts';
@@ -11,6 +11,7 @@ import {
 } from '../../data/BusinessStore';
 import { formatDay, todayString } from '../../data/dates';
 import { INVOICE_TYPES, getInvoiceRef } from '../../data/invoiceTypes';
+import { generateTransactionPdf } from '../../data/PdfGenerator';
 import { orAlert } from '../../components/orAlert';
 
 const TYPES = [
@@ -190,6 +191,29 @@ export default function TransactionFormScreen({ route, navigation }) {
     save();
   };
 
+  const isChanged = () => parseFloat(amount) !== existing.amount
+    || date !== (existing.date || '')
+    || reference !== (existing.reference || '')
+    || notes !== (existing.notes || '')
+    || (party?.name || null) !== (existing.partyName || null)
+    || (party?.id || null) !== (existing.partyId || null)
+    || invoiceId !== (existing.linkedInvoiceId || null)
+    || categoryId !== (existing.incomeAccountId || existing.expenseAccountId || null)
+    || accountId !== existing.accountId;
+
+  // The PDF shows what is saved, so it can't differ from your records
+  const handleShare = async () => {
+    if (isChanged()) {
+      Alert.alert('Save first', 'You changed this record. Save it, then open it again to share it.');
+      return;
+    }
+    try {
+      await generateTransactionPdf(existing, biz);
+    } catch (e) {
+      Alert.alert('Error', 'Could not generate PDF: ' + e.message);
+    }
+  };
+
   const handleDelete = () => {
     Alert.alert('Delete record', 'Balances and reports go back to how they were without it.', [
       { text: 'Cancel', style: 'cancel' },
@@ -248,6 +272,11 @@ export default function TransactionFormScreen({ route, navigation }) {
       />
       <FormScroll>
         {existing ? null : <Choices options={TYPES} selected={type} onSelect={changeType} />}
+        {existing && type !== 'transfer' ? (
+          <ActionBar actions={[{
+            label: type === 'receipt' ? 'Share receipt' : 'Share payment', icon: 'share-outline', onPress: handleShare,
+          }]} />
+        ) : null}
 
         <FormCard>
           <Field

@@ -128,7 +128,13 @@ export default function InvoiceDetail({ type, route, navigation }) {
         ]} />
 
         <Section title="Details">
-          <Row label={kind.partyLabel} value={invoice[kind.partyName]} />
+          <Row
+            label={kind.partyLabel}
+            value={invoice[kind.partyName]}
+            onPress={() => navigation.navigate(type === 'sales' ? 'CustomerLedger' : 'SupplierLedger', {
+              businessId, [kind.partyId]: invoice[kind.partyId],
+            })}
+          />
           <Row label="Date" value={formatDay(invoice.date)} />
           {invoice.dueDate ? <Row label="Due date" value={formatDay(invoice.dueDate)} /> : null}
         </Section>

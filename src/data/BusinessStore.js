@@ -7,7 +7,7 @@ import {
 } from './accounting';
 import { createBusinessDatabase } from './businessDatabase';
 import { reportError } from './crashReports';
-import { todayString } from './dates';
+import { getInvoiceBalance, isOverdue } from './invoiceTypes';
 
 // ─── DEFAULT ACCOUNTS ────────────────────────────────────────────────────────
 
@@ -228,14 +228,7 @@ export const getInvoiceStatus = (invoice) => {
 export const isFullyReturned = (invoice) =>
   invoice.total > 0 && invoice.total - (invoice.amountReturned || 0) < 0.005;
 
-// What is still to be paid; 0 once settled
-export const getInvoiceBalance = (invoice) => {
-  const balance = Math.round(((invoice.total || 0) - (invoice.amountPaid || 0)) * 100) / 100;
-  return Math.max(0, balance);
-};
-
-export const isOverdue = (invoice) =>
-  !!invoice.dueDate && invoice.dueDate < todayString() && getInvoiceBalance(invoice) > 0;
+export { getInvoiceBalance, isOverdue };
 
 export const getInvoiceBadge = (invoice) => {
   if (isFullyReturned(invoice)) return { label: 'Returned', tone: 'warning' };

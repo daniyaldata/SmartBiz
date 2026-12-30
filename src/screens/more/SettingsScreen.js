@@ -5,6 +5,7 @@ import { ScreenHeader, screen } from '../../components/ScreenParts';
 import { Choices, Field, FormCard, FormScroll } from '../../components/FormParts';
 import { loadBusiness, saveBusiness } from '../../data/BusinessStore';
 import { orAlert } from '../../components/orAlert';
+import LogoField from '../../components/LogoField';
 import { CheckRow } from '../../components/PricingFields';
 import { CURRENCIES } from '../../data/currencies';
 import { getTaxSettings, parseRates } from '../../data/pricing';
@@ -21,6 +22,7 @@ export default function SettingsScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('PKR');
+  const [logo, setLogo] = useState(null);
   const [tax, setTax] = useState(getTaxSettings());
   const [ratesText, setRatesText] = useState('');
   const [pinEnabled, setPinEnabled] = useState(appPin.isOn());
@@ -31,6 +33,7 @@ export default function SettingsScreen({ route, navigation }) {
       setBiz(b);
       setName(b?.meta?.name || '');
       setCurrency(b?.meta?.currency || 'PKR');
+      setLogo(b?.meta?.logo || null);
       setTax(getTaxSettings(b));
       setRatesText(getTaxSettings(b).rates.join(', '));
     });
@@ -59,7 +62,7 @@ export default function SettingsScreen({ route, navigation }) {
     try {
       const updated = {
         ...biz,
-        meta: { ...biz.meta, name, currency },
+        meta: { ...biz.meta, name, currency, logo },
         settings: { ...biz.settings, tax: { ...tax, name: tax.name.trim() || 'GST', rates } },
       };
       await saveBusiness(updated);
@@ -83,6 +86,7 @@ export default function SettingsScreen({ route, navigation }) {
         <FormCard title="Business">
           <Field label="Business name" value={name} onChangeText={setName} placeholder="Your business name" />
           <Choices label="Currency" options={CURRENCIES} selected={currency} onSelect={setCurrency} />
+          <LogoField value={logo} onChange={setLogo} />
         </FormCard>
 
         <FormCard title="Sales tax">

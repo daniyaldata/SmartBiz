@@ -26,6 +26,7 @@ const reference = (t) => (t.reference ? ` · Ref ${t.reference}` : '');
 const fromJournals = (biz, matches, getChange) => (biz.journalEntries || []).flatMap(je =>
   (je.lines || []).filter(matches).map((line, i) => ({
     id: `${je.id}-${i}`, date: dayOf(je.date), title: je.description, detail: 'Journal entry',
+    shareTitle: 'Adjustment', shareDetail: '',
     change: getChange(line), open: { route: 'JournalEntries' },
   })));
 
@@ -56,6 +57,7 @@ export const getPartyStatement = (biz, partyType, partyId) => {
         const title   = !settled ? 'Refund' : type === 'sales' ? 'Money received' : 'Money paid';
         return {
           id: t.id, date: t.date, title, detail: `${t.accountName || 'Account'}${reference(t)}`,
+          shareDetail: t.reference ? `Ref ${t.reference}` : '',
           change: settled ? -(t.amount || 0) : t.amount || 0,
           open: { route: 'TransactionForm', params: { transactionId: t.id } },
         };
@@ -64,6 +66,27 @@ export const getPartyStatement = (biz, partyType, partyId) => {
       l => l.accountCategory === partyType && (l.accountId || l[side.linkedKey]) === partyId,
       l => -side.settles(l)),
   ]);
+};
+
+// The same history as sent to the customer or supplier, without the names of your
+// accounts or your journal descriptions. Leave out the dates for everything.
+export const getSharedStatement = (biz, partyType, partyId, { startDate, endDate } = {}) => {
+  const all = getPartyStatement(biz, partyType, partyId);
+  const isBefore = (e) => e.id === 'opening' || (!!startDate && (e.date || '') < startDate);
+  const opening  = all.filter(isBefore).at(-1)?.balance || 0;
+  const rows     = all
+    .filter(e => !isBefore(e) && (!endDate || (e.date || '') <= endDate))
+    .map(({ id, date, title, detail, shareTitle, shareDetail, change, balance }) => ({
+      id, date, change, balance, title: shareTitle ?? title, detail: shareDetail ?? detail,
+    }));
+  const total = (list) => Math.round(list.reduce((sum, e) => sum + Math.abs(e.change), 0) * 100) / 100;
+  return {
+    opening,
+    rows,
+    charged: total(rows.filter(e => e.change > 0)),
+    settled: total(rows.filter(e => e.change < 0)),
+    closing: rows.length ? rows.at(-1).balance : opening,
+  };
 };
 
 // change is + for money in

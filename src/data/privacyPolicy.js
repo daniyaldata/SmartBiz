@@ -10,11 +10,11 @@ export const PRIVACY_POLICY = [
   },
   {
     title: 'What you enter',
-    text: 'Invoices, payments, stock, and the names and contact details of your customers and suppliers are saved only in the app on your phone. They are not sent to us. If you save other people\'s details, you are responsible for having a good reason to keep them.',
+    text: 'Invoices, payments, stock, your logo, and the names and contact details of your customers and suppliers are saved only in the app on your phone. They are not sent to us. If you save other people\'s details, you are responsible for having a good reason to keep them.',
   },
   {
     title: 'Backups and sharing',
-    text: 'Nothing leaves the app unless you send it. Backup files are encrypted with a password you choose, which we never receive and can\'t recover. Invoices you share as PDF are not encrypted. Once you send a file through another app, such as WhatsApp or Google Drive, that app\'s own privacy policy applies. Your phone\'s own backup, such as iCloud or Google, may also include the app\'s data if you have it turned on.',
+    text: 'Nothing leaves the app unless you send it. Backup files are encrypted with a password you choose, which we never receive and can\'t recover. Invoices, receipts and statements you share as PDF are not encrypted. A payment reminder is only written for you: it is sent when you press send in WhatsApp or the app you choose. Once you send something through another app, such as WhatsApp or Google Drive, that app\'s own privacy policy applies. Your phone\'s own backup, such as iCloud or Google, may also include the app\'s data if you have it turned on.',
   },
   {
     title: 'PIN, Face ID and fingerprint',
