@@ -8,6 +8,7 @@ import {
 import JournalSheet from '../../components/JournalSheet';
 import { deleteJournalEntry, loadBusiness } from '../../data/BusinessStore';
 import { formatDay } from '../../data/dates';
+import { orAlert } from '../../components/orAlert';
 
 export default function JournalEntriesScreen({ route, navigation }) {
   const businessId = route?.params?.businessId;
@@ -28,7 +29,7 @@ export default function JournalEntriesScreen({ route, navigation }) {
   const handleDelete = (entry) => {
     Alert.alert('Delete entry', 'Balances and reports go back to how they were without it.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => setBiz(await deleteJournalEntry(biz, entry.id)) },
+      { text: 'Delete', style: 'destructive', onPress: orAlert(async () => setBiz(await deleteJournalEntry(biz, entry.id))) },
     ]);
   };
 

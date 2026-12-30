@@ -9,6 +9,7 @@ import { Choices, Field, FormCard, FormScroll } from '../../components/FormParts
 import ModalSheet from '../../components/ModalSheet';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import { isInUse } from '../../data/accounting';
+import { orAlert } from '../../components/orAlert';
 
 // What each capital group is on the balance sheet
 const CAPITAL_GROUPS = { Equity: 'equity', Liabilities: 'liability', 'Fixed Assets': 'asset' };
@@ -69,9 +70,9 @@ const AccountForm = ({ biz, tab, account, onClose, onSaved }) => {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => onSaved(await saveBusiness({
+        onPress: orAlert(async () => onSaved(await saveBusiness({
           ...biz, [tab.list]: accounts.filter(a => a.id !== account.id),
-        })),
+        }))),
       },
     ]);
   };

@@ -13,6 +13,7 @@ import ModalSheet from '../../components/ModalSheet';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import { formatDay, todayString } from '../../data/dates';
 import { getItemLedger } from '../../data/inventoryCost';
+import { orAlert } from '../../components/orAlert';
 
 const WriteOffSheet = ({ biz, onClose, onSaved }) => {
   const [item, setItem]         = useState(null);
@@ -128,9 +129,9 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Reverse', style: 'destructive',
-        onPress: async () => setBiz(await saveBusiness({
+        onPress: orAlert(async () => setBiz(await saveBusiness({
           ...biz, inventoryWriteOffs: biz.inventoryWriteOffs.filter(w => w.id !== writeOff.id),
-        })),
+        }))),
       },
     ]);
   };

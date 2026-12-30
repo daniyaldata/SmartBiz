@@ -5,6 +5,7 @@ import { DeleteButton, ScreenHeader, formatExact, screen } from '../../component
 import { Field, FormCard, FormScroll, SideBySide } from '../../components/FormParts';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import { isInUse } from '../../data/accounting';
+import { orAlert } from '../../components/orAlert';
 
 const EMPTY = {
   name: '', description: '', unit: '', sku: '',
@@ -90,10 +91,10 @@ export default function ItemFormScreen({ route, navigation }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await saveBusiness({ ...biz, items: biz.items.filter(i => i.id !== itemId) });
           navigation.pop(2); // the page behind this one was its history
-        },
+        }),
       },
     ]);
   };

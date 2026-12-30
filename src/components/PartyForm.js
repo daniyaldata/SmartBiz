@@ -6,6 +6,7 @@ import { Field, FormCard, FormScroll } from './FormParts';
 import { loadBusiness, saveBusiness, generateId } from '../data/BusinessStore';
 import { isInUse } from '../data/accounting';
 import { PARTY_TYPES } from '../data/partyTypes';
+import { orAlert } from './orAlert';
 
 const EMPTY = { displayName: '', fullName: '', phone: '', email: '', address: '', openingBalance: '' };
 
@@ -75,10 +76,10 @@ export default function PartyForm({ type, route, navigation }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await saveBusiness({ ...biz, [kind.list]: biz[kind.list].filter(p => p.id !== partyId) });
           navigation.pop(2); // the page behind this one was theirs
-        },
+        }),
       },
     ]);
   };

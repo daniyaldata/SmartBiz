@@ -17,6 +17,7 @@ import {
   getPricing, getPricingError, getTerms, newLine, newTerms,
 } from '../data/pricing';
 import { colors } from '../theme/colors';
+import { orAlert } from './orAlert';
 
 // Items that would go below zero stock, as text to show the user
 const getStockWarnings = (biz, lines, oldLines) => {
@@ -151,10 +152,10 @@ export default function InvoiceForm({ type, quote = false, route, navigation }) 
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await saveBusiness({ ...biz, [kind.list]: biz[kind.list].filter(i => i.id !== invoiceId) });
           navigation.pop(2); // the page behind this one showed it
-        },
+        }),
       },
     ]);
   };

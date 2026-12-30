@@ -9,9 +9,6 @@ import { colors } from '../theme/colors';
 
 // Asks for a backup password. With confirm, it has to be typed twice.
 // Only mount it while it's open.
-//
-// There is no animation, because iOS can't open the share sheet while a
-// closing animation is still running.
 export default function PasswordSheet({ title, text, buttonLabel, icon, confirm, onSubmit, onCancel }) {
   const [password, setPassword] = useState('');
   const [again, setAgain]       = useState('');

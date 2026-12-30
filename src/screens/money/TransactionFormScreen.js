@@ -11,6 +11,7 @@ import {
 } from '../../data/BusinessStore';
 import { formatDay, todayString } from '../../data/dates';
 import { INVOICE_TYPES, getInvoiceRef } from '../../data/invoiceTypes';
+import { orAlert } from '../../components/orAlert';
 
 const TYPES = [
   { id: 'receipt',  label: 'Money in' },
@@ -194,10 +195,10 @@ export default function TransactionFormScreen({ route, navigation }) {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await deleteTransaction(biz, transactionId);
           navigation.goBack();
-        },
+        }),
       },
     ]);
   };

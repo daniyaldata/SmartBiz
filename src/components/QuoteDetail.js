@@ -14,6 +14,7 @@ import {
   INVOICE_TYPES, QUOTE_TYPES, getInvoiceRef, getQuoteRef, isExpired,
 } from '../data/invoiceTypes';
 import { getTerms } from '../data/pricing';
+import { orAlert } from './orAlert';
 
 export default function QuoteDetail({ type, route, navigation }) {
   const { businessId, quoteId } = route?.params || {};
@@ -42,7 +43,7 @@ export default function QuoteDetail({ type, route, navigation }) {
   const madeInvoice = biz[invoice.list]?.find(i => i.id === quote.convertedToInvoiceId);
   const openInvoice = (id) => navigation.navigate(invoice.viewRoute, { businessId, invoiceId: id });
 
-  const convert = async () => {
+  const convert = orAlert(async () => {
     const created = {
       id: generateId(),
       number: nextNumber(biz[invoice.list]),
@@ -62,7 +63,7 @@ export default function QuoteDetail({ type, route, navigation }) {
       [kind.list]: biz[kind.list].map(q => (q.id === quoteId ? { ...q, convertedToInvoiceId: created.id } : q)),
     }));
     openInvoice(created.id);
-  };
+  });
 
   const handleConvert = () => {
     Alert.alert(
@@ -75,7 +76,7 @@ export default function QuoteDetail({ type, route, navigation }) {
     );
   };
 
-  const handleCopy = async () => {
+  const handleCopy = orAlert(async () => {
     const copy = {
       ...quote,
       id: generateId(),
@@ -88,7 +89,7 @@ export default function QuoteDetail({ type, route, navigation }) {
     setBiz(await saveBusiness({ ...biz, [kind.list]: [...biz[kind.list], copy] }));
     Alert.alert('Copied', `${getQuoteRef(type, copy)} was created with the same items.`);
     navigation.replace(kind.viewRoute, { businessId, quoteId: copy.id });
-  };
+  });
 
   const handleShare = async () => {
     try {

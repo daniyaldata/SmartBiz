@@ -19,6 +19,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
   const [biz, setBiz]       = useState(null);
   const [asking, setAsking] = useState(false); // for a password
   const [saving, setSaving] = useState(false);
+  const [ready, setReady]   = useState(null); // the backup file that was made
   const restore = useRestore(() => navigation.goBack());
 
   useFocusEffect(
@@ -37,6 +38,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
       return;
     }
     setAsking(false);
+    setReady(null);
     setSaving(true);
     try {
       // Empty values are left out to make the file smaller
@@ -51,13 +53,23 @@ export default function BackupRestoreScreen({ route, navigation }) {
       const name = `${(biz.meta?.name || 'backup').replace(/[\s\\/:*?"<>|]+/g, '_')}_${todayString()}.smartbiz`;
       const uri  = FileSystem.cacheDirectory + encodeURIComponent(name);
       await FileSystem.writeAsStringAsync(uri, encrypt(payload, await getKey(password)), { encoding: 'utf8' });
-      await Sharing.shareAsync(uri, {
-        mimeType: 'application/octet-stream', dialogTitle: `Save ${name}`, UTI: 'public.data',
-      });
+      setReady({ name, uri });
     } catch (e) {
       Alert.alert('Backup failed', e.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Has its own button because iOS can't open the share sheet while the password
+  // sheet is still closing: it never appears, and shareAsync() never finishes
+  const handleShare = async () => {
+    try {
+      await Sharing.shareAsync(ready.uri, {
+        mimeType: 'application/octet-stream', dialogTitle: `Save ${ready.name}`, UTI: 'public.data',
+      });
+    } catch (e) {
+      Alert.alert('Could not share the backup', e.message);
     }
   };
 
@@ -78,6 +90,14 @@ export default function BackupRestoreScreen({ route, navigation }) {
             disabled={busy}
           />
         </FormCard>
+        {ready ? (
+          <FormCard
+            title="Your backup is ready"
+            hint={`One more step: save ${ready.name} somewhere other than this phone.`}
+          >
+            <PrimaryButton label="Save or share it" icon="share-outline" onPress={handleShare} />
+          </FormCard>
+        ) : null}
         <FormCard
           title="Restore a backup"
           hint="Choose a .smartbiz file and enter its password. If the business is already here, you'll be asked before anything is replaced."

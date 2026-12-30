@@ -13,6 +13,7 @@ import { INVOICE_TYPES } from '../../data/invoiceTypes';
 import { RETURN_TYPES } from '../../data/returns';
 import { getTaxSettings } from '../../data/pricing';
 import { generateReturnPdf } from '../../data/PdfGenerator';
+import { orAlert } from '../../components/orAlert';
 
 export default function ReturnViewScreen({ route, navigation }) {
   const { businessId, type, returnId } = route.params;
@@ -59,10 +60,10 @@ export default function ReturnViewScreen({ route, navigation }) {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Delete', style: 'destructive',
-          onPress: async () => {
+          onPress: orAlert(async () => {
             await saveBusiness({ ...biz, [kind.list]: biz[kind.list].filter(r => r.id !== returnId) });
             navigation.goBack();
-          },
+          }),
         },
       ]
     );

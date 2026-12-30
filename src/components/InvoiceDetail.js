@@ -14,6 +14,7 @@ import { nextNumber } from '../data/accounting';
 import { formatDay, todayString } from '../data/dates';
 import { INVOICE_TYPES, getInvoiceRef } from '../data/invoiceTypes';
 import { RETURN_TYPES, getInvoiceReturns, getReturnableLines } from '../data/returns';
+import { orAlert } from './orAlert';
 
 export default function InvoiceDetail({ type, route, navigation }) {
   const { businessId, invoiceId } = route?.params || {};
@@ -65,7 +66,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
     navigation.navigate(kind.formRoute, { businessId, invoiceId });
   };
 
-  const handleCopy = async () => {
+  const handleCopy = orAlert(async () => {
     const copy = {
       ...invoice,
       id: generateId(),
@@ -78,7 +79,7 @@ export default function InvoiceDetail({ type, route, navigation }) {
     setBiz(await saveBusiness({ ...biz, [kind.list]: [...biz[kind.list], copy] }));
     Alert.alert('Copied', `${getInvoiceRef(type, copy)} was created with the same items.`);
     navigation.replace(kind.viewRoute, { businessId, invoiceId: copy.id });
-  };
+  });
 
   const handleShare = async () => {
     try {

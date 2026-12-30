@@ -5,6 +5,7 @@ import { Choices, Field, FormCard, FormScroll } from './FormParts';
 import ModalSheet from './ModalSheet';
 import { saveBusiness, generateId } from '../data/BusinessStore';
 import { isInUse } from '../data/accounting';
+import { orAlert } from './orAlert';
 
 export const ACCOUNT_TYPES = [
   { id: 'cash',   label: 'Cash',          icon: 'cash-outline' },
@@ -58,10 +59,10 @@ export default function AccountSheet({ biz, account, onClose, onSaved, onDeleted
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
-        onPress: async () => {
+        onPress: orAlert(async () => {
           await saveBusiness({ ...biz, bankAccounts: biz.bankAccounts.filter(a => a.id !== account.id) });
           onDeleted();
-        },
+        }),
       },
     ]);
   };
