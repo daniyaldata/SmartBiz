@@ -8,9 +8,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness, generateId,
-  applySalesInvoiceToInventory,
 } from '../../data/BusinessStore';
 import { generateQuotePdf } from '../../data/PdfGenerator';
+import { nextNumber } from '../../data/accounting';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 export default function SalesQuoteViewScreen({ route, navigation }) {
@@ -58,20 +59,18 @@ export default function SalesQuoteViewScreen({ route, navigation }) {
           onPress: async () => {
             const invoice = {
               id: generateId(),
-              number: String(
-                (biz.salesInvoices?.length || 0) + 1
-              ).padStart(4, '0'),
+              number: nextNumber(biz.salesInvoices),
               customerId: quote.customerId,
               customerName: quote.customerName,
               lines: quote.lines,
               total: quote.total,
               amountPaid: 0,
-              date: new Date().toISOString().split('T')[0],
+              date: todayString(),
               dueDate: '',
               notes: quote.notes,
               createdAt: new Date().toISOString(),
             };
-            const bizWithInvoice = {
+            const updated = {
                ...biz,
                salesInvoices: [...(biz.salesInvoices || []), invoice],
                salesQuotes: biz.salesQuotes.map(q =>
@@ -79,10 +78,6 @@ export default function SalesQuoteViewScreen({ route, navigation }) {
                   ? { ...q, convertedToInvoiceId: invoice.id }
                   : q
                ),
-            };
-            const updated = {
-               ...bizWithInvoice,
-               items: applySalesInvoiceToInventory(bizWithInvoice, invoice),
             };
             await saveBusiness(updated);
             
@@ -114,11 +109,9 @@ export default function SalesQuoteViewScreen({ route, navigation }) {
     const cloned = {
       ...quote,
       id: generateId(),
-      number: String(
-        (biz.salesQuotes?.length || 0) + 1
-      ).padStart(4, '0'),
+      number: nextNumber(biz.salesQuotes),
       convertedToInvoiceId: null,
-      date: new Date().toISOString().split('T')[0],
+      date: todayString(),
       expiryDate: '',
       createdAt: new Date().toISOString(),
     };

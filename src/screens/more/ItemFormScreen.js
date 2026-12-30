@@ -7,9 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness, generateId,
-  applyPurchaseInvoiceToInventory,
-  reversePurchaseInvoiceFromInventory,
 } from '../../data/BusinessStore';
+import { isInUse } from '../../data/accounting';
 import { colors } from '../../theme/colors';
 
 export default function ItemFormScreen({ route, navigation }) {
@@ -75,19 +74,6 @@ export default function ItemFormScreen({ route, navigation }) {
         ? biz.items?.find(i => i.id === itemId)
         : null;
 
-      // Calculate stock:
-      // For new items: stock = opening qty
-      // For edits: preserve movements (purchases/sales after creation)
-      //   by taking (current stock - old opening stock) + new opening stock
-      let newStock;
-      if (existing) {
-        const oldOpeningQty = existing.openingStock || 0;
-        const movements     = (existing.stock || 0) - oldOpeningQty;
-        newStock = parsedOpeningQty + movements;
-      } else {
-        newStock = parsedOpeningQty;
-      }
-
       const item = {
         id:               itemId || generateId(),
         name:             name.trim(),
@@ -105,21 +91,10 @@ export default function ItemFormScreen({ route, navigation }) {
         openingStock:     parsedOpeningQty,
         openingStockRate: parsedOpeningRate,
         openingStockValue:openingValue,
-        // stock = authoritative current count
-        // Updated by: purchase invoices (+), sales invoices (-), write-offs (-)
-        stock:            Math.max(
-          existing
-            ? -(existing.stock || 0 - newStock) // allow negative from oversell
-            : 0,
-          newStock
-        ),
+        // Stock is worked out from the item's history when saved
+        stock:            existing?.stock || 0,
         createdAt:        existing?.createdAt || new Date().toISOString(),
       };
-
-      // For new items, set stock directly
-      if (!existing) {
-        item.stock = parsedOpeningQty;
-      }
 
       const updated = { ...biz };
       if (itemId) {
@@ -138,6 +113,10 @@ export default function ItemFormScreen({ route, navigation }) {
   };
 
   const handleDelete = () => {
+    if (isInUse(biz, itemId)) {
+      Alert.alert('Cannot delete', 'This item is used in invoices, write-offs or journals. Deleting it would make your reports wrong.');
+      return;
+    }
     Alert.alert(
       'Delete Item',
       'This will remove the item from your inventory. Existing invoice records will not be affected.',

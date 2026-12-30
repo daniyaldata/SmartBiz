@@ -13,6 +13,7 @@ import {
 } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
 import DateField from '../../components/DateField';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 // ─── CATEGORIES ───────────────────────────────────────────────────────────────
@@ -36,6 +37,11 @@ const CATEGORIES = [
     id: 'expense', label: 'Expense Accounts', initial: 'E',
     badgeColor: '#993C1D', badgeBg: '#FAECE7',
     sub: (biz) => `${(biz.expenseAccounts || []).length} accounts`,
+  },
+  {
+    id: 'capital', label: 'Capital, Loans & Assets', initial: 'C',
+    badgeColor: '#1D4ED8', badgeBg: '#EFF6FF',
+    sub: (biz) => `${(biz.capitalAccounts || []).length} accounts`,
   },
   {
     id: 'customer', label: 'Accounts Receivable', initial: 'A/R',
@@ -69,6 +75,11 @@ const buildAllAccounts = (biz) => {
   (biz.expenseAccounts || []).forEach(a => list.push({
     id: a.id, name: a.name, category: 'expense',
     badgeColor: '#993C1D', badgeBg: '#FAECE7', badgeLabel: 'Expense',
+    sub: `${a.code || ''} · ${a.group || ''}`,
+  }));
+  (biz.capitalAccounts || []).forEach(a => list.push({
+    id: a.id, name: a.name, category: 'capital',
+    badgeColor: '#1D4ED8', badgeBg: '#EFF6FF', badgeLabel: 'Capital',
     sub: `${a.code || ''} · ${a.group || ''}`,
   }));
   (biz.customers || []).forEach(a => list.push({
@@ -119,7 +130,7 @@ export default function JournalEntriesScreen({ route, navigation }) {
   const [editingId, setEditingId]       = useState(null);
   const [description, setDescription]   = useState('');
   const [date, setDate]                 = useState(
-    new Date().toISOString().split('T')[0]
+    todayString()
   );
   const [lines, setLines] = useState([emptyLine(), emptyLine()]);
 
@@ -148,7 +159,7 @@ export default function JournalEntriesScreen({ route, navigation }) {
   const openCreate = () => {
     setEditingId(null);
     setDescription('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(todayString());
     setLines([emptyLine(), emptyLine()]);
     setShowForm(true);
   };
@@ -174,7 +185,7 @@ export default function JournalEntriesScreen({ route, navigation }) {
   const openClone = (entry) => {
     setEditingId(null);
     setDescription(entry.description ? `Copy of ${entry.description}` : '');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(todayString());
     setLines(
       entry.lines?.map(l => ({
         ...l,
@@ -220,13 +231,13 @@ export default function JournalEntriesScreen({ route, navigation }) {
       return;
     }
     const incomplete = lines.some(l =>
-      !l.accountId ||
-      (parseFloat(l.debit) <= 0 && parseFloat(l.credit) <= 0)
+      // Exactly one side of each line must be filled in
+      !l.accountId || (parseFloat(l.debit) > 0) === (parseFloat(l.credit) > 0)
     );
     if (incomplete) {
       Alert.alert(
         'Incomplete lines',
-        'Each line needs an account and a debit or credit amount.'
+        'Each line needs an account and either a debit or a credit amount.'
       );
       return;
     }
@@ -432,6 +443,13 @@ export default function JournalEntriesScreen({ route, navigation }) {
         list = (biz.expenseAccounts || []).map(a => ({
           id: a.id, name: a.name, category: 'expense',
           badgeColor: '#993C1D', badgeBg: '#FAECE7', badgeLabel: 'Expense',
+          sub: `${a.code || ''} · ${a.group || ''}`,
+        }));
+        break;
+      case 'capital':
+        list = (biz.capitalAccounts || []).map(a => ({
+          id: a.id, name: a.name, category: 'capital',
+          badgeColor: '#1D4ED8', badgeBg: '#EFF6FF', badgeLabel: 'Capital',
           sub: `${a.code || ''} · ${a.group || ''}`,
         }));
         break;

@@ -27,13 +27,13 @@ export default function CustomerLedgerScreen({ route, navigation }) {
   const rawTxns = [
 
     // Opening balance — customer owed this before SmartBiz setup
-    ...((customer?.openingBalance || 0) > 0 ? [{
+    ...(customer?.openingBalance ? [{
       id: 'ob',
       date: customer.createdAt || biz.meta?.createdAt || new Date().toISOString(),
       description: 'Opening Balance',
       type: 'opening',
-      debit:  customer.openingBalance,
-      credit: 0,
+      debit:  Math.max(customer.openingBalance, 0),
+      credit: Math.max(-customer.openingBalance, 0),
       _isOpening: true,
     }] : []),
 
@@ -63,6 +63,23 @@ export default function CustomerLedgerScreen({ route, navigation }) {
         type:        'receipt',
         debit:       0,
         credit:      t.amount || 0,
+        ref:         t.reference || null,
+      })),
+
+    // Payments to the customer (refunds)
+    ...(biz.transactions || [])
+      .filter(t =>
+        t.transactionType === 'payment' &&
+        t.partyId === customerId &&
+        t.partyType === 'customer'
+      )
+      .map(t => ({
+        id:          t.id,
+        date:        t.date,
+        description: `Refund${t.reference ? ' — Ref: ' + t.reference : ''}`,
+        type:        'refund',
+        debit:       t.amount || 0,
+        credit:      0,
         ref:         t.reference || null,
       })),
 

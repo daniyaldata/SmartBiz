@@ -7,15 +7,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness,
-  saveReceiptTransaction,
-  savePaymentTransaction,
-  saveTransferTransaction,
+  saveTransaction,
   generateId,
   getInvoiceStatus,
 } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
 import DateField from '../../components/DateField';
 import PartyField from '../../components/PartyField';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 const TAB_TYPES = [
@@ -26,10 +25,10 @@ const TAB_TYPES = [
 
 const PICKER_TITLES = {
   salesInvoice: 'Select Invoice',
-  incomeAccount: 'Select Income Account',
+  incomeAccount: 'What was it for?',
   depositAccount: 'Select Deposit Account',
   purchaseInvoice: 'Select Bill',
-  expenseAccount: 'Select Expense Account',
+  expenseAccount: 'What was it for?',
   payFromAccount: 'Select Payment Account',
   fromAccount: 'From Account (Credit)',
   toAccount: 'To Account (Debit)',
@@ -47,7 +46,7 @@ export default function TransactionFormScreen({ route, navigation }) {
   const [picker, setPicker] = useState(null);
 
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayString());
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -137,7 +136,8 @@ if (prefillAmount && defaultType === 'payment') {
               b.salesInvoices?.find(i => i.id === txn.linkedInvoiceId) || null
             );
             setIncomeAccount(
-              b.incomeAccounts?.find(a => a.id === txn.incomeAccountId) || null
+              [...(b.incomeAccounts || []), ...(b.capitalAccounts || [])]
+                .find(a => a.id === txn.incomeAccountId) || null
             );
             setDepositAccount(
               b.bankAccounts?.find(a => a.id === txn.accountId) || null
@@ -164,7 +164,8 @@ if (prefillAmount && defaultType === 'payment') {
               b.purchaseInvoices?.find(i => i.id === txn.linkedInvoiceId) || null
             );
             setExpenseAccount(
-              b.expenseAccounts?.find(a => a.id === txn.expenseAccountId) || null
+              [...(b.expenseAccounts || []), ...(b.capitalAccounts || [])]
+                .find(a => a.id === txn.expenseAccountId) || null
             );
             setPayFromAccount(
               b.bankAccounts?.find(a => a.id === txn.accountId) || null
@@ -196,6 +197,13 @@ if (prefillAmount && defaultType === 'payment') {
     }
     if (txnType === 'payment' && !payFromAccount) {
        Alert.alert('Account required', 'Please select a payment account.');
+      return;
+    }
+    // Without a category the money can't be placed on any report
+    const party    = txnType === 'receipt' ? receiptParty  : paymentParty;
+    const category = txnType === 'receipt' ? incomeAccount : expenseAccount;
+    if (txnType !== 'transfer' && !category && (!party || party._type === 'freetext')) {
+      Alert.alert('Category required', 'Choose a customer or supplier, or say what this money was for.');
       return;
     }
     if (txnType === 'transfer') {
@@ -237,7 +245,7 @@ setLoading(true);
         const isLinked =
           receiptParty?._type === 'customer' ||
           receiptParty?._type === 'supplier';
-        await saveReceiptTransaction(biz, {
+        await saveTransaction(biz, {
           id,
           transactionType: 'receipt',
           partyType: receiptParty?._type || null,
@@ -260,7 +268,7 @@ setLoading(true);
         const isLinked =
           paymentParty?._type === 'supplier' ||
           paymentParty?._type === 'customer';
-        await savePaymentTransaction(biz, {
+        await saveTransaction(biz, {
           id,
           transactionType: 'payment',
           partyType: paymentParty?._type || null,
@@ -280,7 +288,7 @@ setLoading(true);
       }
 
       if (txnType === 'transfer') {
-        await saveTransferTransaction(biz, {
+        await saveTransaction(biz, {
           id,
           transactionType: 'transfer',
           fromAccountId: fromAccount?.id,
@@ -344,7 +352,7 @@ setLoading(true);
           ...unpaidSales,
         ];
       case 'incomeAccount':
-        return biz.incomeAccounts || [];
+        return [...(biz.incomeAccounts || []), ...(biz.capitalAccounts || [])];
       case 'depositAccount':
         return biz.bankAccounts || [];
       case 'purchaseInvoice':
@@ -353,7 +361,7 @@ setLoading(true);
           ...unpaidPurchases,
         ];
       case 'expenseAccount':
-        return biz.expenseAccounts || [];
+        return [...(biz.expenseAccounts || []), ...(biz.capitalAccounts || [])];
       case 'payFromAccount':
         return biz.bankAccounts || [];
       case 'fromAccount':
@@ -550,9 +558,9 @@ setLoading(true);
             {/* Income account — for freetext party or no party */}
             {isReceiptFreeOrEmpty && (
               <PickerRow
-                label="Income account (optional)"
+                label="What was it for? *"
                 value={incomeAccount?.name}
-                placeholder="Select income account"
+                placeholder="Income, owner's capital, loan..."
                 onPress={() => setPicker('incomeAccount')}
                 color="#10B981"
               />
@@ -603,9 +611,9 @@ setLoading(true);
             {/* Expense account — for freetext party or no party */}
             {isPaymentFreeOrEmpty && (
               <PickerRow
-                label="Expense account (optional)"
+                label="What was it for? *"
                 value={expenseAccount?.name}
-                placeholder="Select expense account"
+                placeholder="Expense, owner's drawings, equipment..."
                 onPress={() => setPicker('expenseAccount')}
                 color="#EF4444"
               />

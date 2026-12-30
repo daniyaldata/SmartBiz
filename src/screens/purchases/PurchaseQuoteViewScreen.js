@@ -8,9 +8,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness, generateId,
-  applyPurchaseInvoiceToInventory,
 } from '../../data/BusinessStore';
 import { generateQuotePdf } from '../../data/PdfGenerator';
+import { nextNumber } from '../../data/accounting';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 export default function PurchaseQuoteViewScreen({ route, navigation }) {
@@ -58,21 +59,19 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
           onPress: async () => {
             const invoice = {
               id: generateId(),
-              number: String(
-                (biz.purchaseInvoices?.length || 0) + 1
-              ).padStart(4, '0'),
+              number: nextNumber(biz.purchaseInvoices),
               supplierId: quote.supplierId,
               supplierName: quote.supplierName,
               lines: quote.lines,
               total: quote.total,
               amountPaid: 0,
-              date: new Date().toISOString().split('T')[0],
+              date: todayString(),
               dueDate: '',
               notes: quote.notes,
               createdAt: new Date().toISOString(),
             };
 
-            const bizWithInvoice = {
+            const updated = {
               ...biz,
               purchaseInvoices: [...(biz.purchaseInvoices || []), invoice],
               purchaseQuotes: biz.purchaseQuotes.map(q =>
@@ -80,10 +79,6 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
                     ? { ...q, convertedToInvoiceId: invoice.id }
                     : q
              ),
-           };
-            const updated = {
-              ...bizWithInvoice,
-             items: applyPurchaseInvoiceToInventory(bizWithInvoice, invoice),
            };
             await saveBusiness(updated);
             
@@ -115,11 +110,9 @@ export default function PurchaseQuoteViewScreen({ route, navigation }) {
     const cloned = {
       ...quote,
       id: generateId(),
-      number: String(
-        (biz.purchaseQuotes?.length || 0) + 1
-      ).padStart(4, '0'),
+      number: nextNumber(biz.purchaseQuotes),
       convertedToInvoiceId: null,
-      date: new Date().toISOString().split('T')[0],
+      date: todayString(),
       expiryDate: '',
       createdAt: new Date().toISOString(),
     };

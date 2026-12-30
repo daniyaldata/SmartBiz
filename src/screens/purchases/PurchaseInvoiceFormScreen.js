@@ -7,11 +7,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   loadBusiness, saveBusiness, generateId,
-  applyPurchaseInvoiceToInventory,
-  reversePurchaseInvoiceFromInventory,
 } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
 import DateField from '../../components/DateField';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
 export default function PurchaseInvoiceFormScreen({ route, navigation }) {
@@ -20,7 +19,7 @@ export default function PurchaseInvoiceFormScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
 
   const [supplier, setSupplier] = useState(null);
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayString());
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState([
@@ -56,7 +55,12 @@ export default function PurchaseInvoiceFormScreen({ route, navigation }) {
   );
 
   const updateLine = (id, field, value) =>
-    setLines(prev => prev.map(l => l.id === id ? { ...l, [field]: value } : l));
+    setLines(prev => prev.map(l => l.id === id ? {
+      ...l,
+      [field]: value,
+      // A new description may mean a different item, so match it again on save
+      ...(field === 'description' ? { itemId: null } : {}),
+    } : l));
 
   const addLine = () =>
     setLines(prev => [...prev, { id: generateId(), description: '', qty: '1', rate: '' }]);
@@ -73,6 +77,10 @@ export default function PurchaseInvoiceFormScreen({ route, navigation }) {
     }
     if (lines.some(l => !l.description.trim())) {
       Alert.alert('Incomplete', 'Please fill all item descriptions.');
+      return;
+    }
+    if (lines.some(l => !(parseFloat(l.qty) > 0)) || total <= 0) {
+      Alert.alert('Check quantities and rates', 'Every line needs a quantity, and the total must be more than zero.');
       return;
     }
     setLoading(true);
@@ -103,14 +111,11 @@ export default function PurchaseInvoiceFormScreen({ route, navigation }) {
 
       const updated = { ...biz };
       if (invoiceId) {
-        const oldInvoice = biz.purchaseInvoices?.find(i => i.id === invoiceId);
         updated.purchaseInvoices = biz.purchaseInvoices.map(i =>
     i.id === invoiceId ? invoice : i
         );
-        updated.items = applyPurchaseInvoiceToInventory(updated, invoice, oldInvoice);
       } else {
         updated.purchaseInvoices = [...(biz.purchaseInvoices || []), invoice];
-        updated.items = applyPurchaseInvoiceToInventory(updated, invoice);
       }
       await saveBusiness(updated);
 
@@ -128,13 +133,9 @@ export default function PurchaseInvoiceFormScreen({ route, navigation }) {
       {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
-          const invoiceToDelete = biz.purchaseInvoices?.find(i => i.id === invoiceId);
           const updated = {
             ...biz,
             purchaseInvoices: biz.purchaseInvoices.filter(i => i.id !== invoiceId),
-            items: invoiceToDelete
-              ? reversePurchaseInvoiceFromInventory(biz, invoiceToDelete)
-              : biz.items,
           };
           await saveBusiness(updated);
           

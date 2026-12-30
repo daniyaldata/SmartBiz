@@ -7,6 +7,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
+import { isInUse } from '../../data/accounting';
 import { colors } from '../../theme/colors';
 
 const INCOME_GROUPS = ['Revenue', 'Other Income'];
@@ -17,10 +18,17 @@ const EXPENSE_GROUPS = [
   'Financial Expenses',
 ];
 
+// What each capital group is on the balance sheet
+const CAPITAL_GROUPS = { Equity: 'equity', Liabilities: 'liability', 'Fixed Assets': 'asset' };
+
 const TABS = [
   { id: 'income', label: 'Income', color: '#10B981', bg: '#ECFDF5', icon: 'trending-up-outline' },
   { id: 'expense', label: 'Expenses', color: '#EF4444', bg: '#FEF2F2', icon: 'trending-down-outline' },
+  { id: 'capital', label: 'Capital', color: '#3B82F6', bg: '#EFF6FF', icon: 'business-outline' },
 ];
+
+const LISTS = { income: 'incomeAccounts', expense: 'expenseAccounts', capital: 'capitalAccounts' };
+const GROUPS = { income: INCOME_GROUPS, expense: EXPENSE_GROUPS, capital: Object.keys(CAPITAL_GROUPS) };
 
 export default function AccountsManagerScreen({ route, navigation }) {
   const businessId = route?.params?.businessId;
@@ -41,11 +49,10 @@ export default function AccountsManagerScreen({ route, navigation }) {
     }, [businessId])
   );
 
-  const incomeAccounts = biz?.incomeAccounts || [];
-  const expenseAccounts = biz?.expenseAccounts || [];
-  const currentList = activeTab === 'income' ? incomeAccounts : expenseAccounts;
+  const listKey = LISTS[activeTab];
+  const currentList = biz?.[listKey] || [];
   const currentTab = TABS.find(t => t.id === activeTab);
-  const groups = activeTab === 'income' ? INCOME_GROUPS : EXPENSE_GROUPS;
+  const groups = GROUPS[activeTab];
 
   const openCreate = () => {
     setEditingAccount(null);
@@ -74,22 +81,17 @@ export default function AccountsManagerScreen({ route, navigation }) {
         id: editingAccount?.id || generateId(),
         name: accName.trim(),
         code: accCode.trim(),
-        type: activeTab,
+        type: activeTab === 'capital' ? CAPITAL_GROUPS[accGroup] : activeTab,
         group: accGroup,
         isDefault: editingAccount?.isDefault || false,
       };
-      const updated = { ...biz };
-      if (activeTab === 'income') {
-        updated.incomeAccounts = editingAccount
-          ? biz.incomeAccounts.map(a => a.id === editingAccount.id ? account : a)
-          : [...incomeAccounts, account];
-      } else {
-        updated.expenseAccounts = editingAccount
-          ? biz.expenseAccounts.map(a => a.id === editingAccount.id ? account : a)
-          : [...expenseAccounts, account];
-      }
-      await saveBusiness(updated);
-      setBiz(updated);
+      const updated = {
+        ...biz,
+        [listKey]: editingAccount
+          ? currentList.map(a => a.id === editingAccount.id ? account : a)
+          : [...currentList, account],
+      };
+      setBiz(await saveBusiness(updated));
       setShowForm(false);
     } catch (e) {
       Alert.alert('Error', 'Could not save account.');
@@ -103,19 +105,20 @@ export default function AccountsManagerScreen({ route, navigation }) {
       Alert.alert('Cannot delete', 'Default accounts cannot be deleted, but you can rename them.');
       return;
     }
+    if (isInUse(biz, editingAccount.id)) {
+      Alert.alert('Cannot delete', 'This account has transactions. Deleting it would make your reports wrong.');
+      return;
+    }
     Alert.alert('Delete Account', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
-          const updated = { ...biz };
-          if (activeTab === 'income') {
-            updated.incomeAccounts = biz.incomeAccounts.filter(a => a.id !== editingAccount.id);
-          } else {
-            updated.expenseAccounts = biz.expenseAccounts.filter(a => a.id !== editingAccount.id);
-          }
-          await saveBusiness(updated);
-          setBiz(updated);
+          const updated = {
+            ...biz,
+            [listKey]: currentList.filter(a => a.id !== editingAccount.id),
+          };
+          setBiz(await saveBusiness(updated));
           setShowForm(false);
         },
       },
@@ -135,7 +138,7 @@ export default function AccountsManagerScreen({ route, navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.title}>Income & Expense Accounts</Text>
+        <Text style={styles.title}>Chart of Accounts</Text>
         <TouchableOpacity onPress={openCreate}>
           <Ionicons name="add" size={26} color={colors.primary} />
         </TouchableOpacity>
@@ -170,7 +173,7 @@ export default function AccountsManagerScreen({ route, navigation }) {
                 styles.tabCountText,
                 activeTab === tab.id && { color: '#fff' },
               ]}>
-                {tab.id === 'income' ? incomeAccounts.length : expenseAccounts.length}
+                {(biz?.[LISTS[tab.id]] || []).length}
               </Text>
             </View>
           </TouchableOpacity>

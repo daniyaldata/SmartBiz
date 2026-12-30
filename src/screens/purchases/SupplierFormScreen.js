@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
+import { isInUse } from '../../data/accounting';
 import { colors } from '../../theme/colors';
 
 export default function SupplierFormScreen({ route, navigation }) {
@@ -52,7 +53,7 @@ export default function SupplierFormScreen({ route, navigation }) {
         email: email.trim(),
         address: address.trim(),
         openingBalance: parseFloat(openingBalance) || 0,
-        createdAt: new Date().toISOString(),
+        createdAt: biz.suppliers?.find(x => x.id === supplierId)?.createdAt || new Date().toISOString(),
       };
       const updated = { ...biz };
       if (supplierId) {
@@ -72,6 +73,10 @@ export default function SupplierFormScreen({ route, navigation }) {
   };
 
   const handleDelete = () => {
+    if (isInUse(biz, supplierId)) {
+      Alert.alert('Cannot delete', 'This supplier has invoices or payments. Deleting them would make your reports wrong.');
+      return;
+    }
     Alert.alert('Delete Supplier', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
       {

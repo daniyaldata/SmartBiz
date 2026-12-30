@@ -8,6 +8,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
 import ModalSheet from '../../components/ModalSheet';
+import { isInUse } from '../../data/accounting';
 import { colors } from '../../theme/colors';
 
 const ACCOUNT_TYPES = [
@@ -61,29 +62,15 @@ export default function AccountsScreen({ route, navigation }) {
     try {
       const ob = parseFloat(openingBalance) || 0;
       if (editingAccount) {
-        const receiptsTotal = (biz.transactions || [])
-          .filter(t => t.transactionType === 'receipt' && t.accountId === editingAccount.id)
-          .reduce((s, t) => s + (t.amount || 0), 0);
-        const paymentsTotal = (biz.transactions || [])
-          .filter(t => t.transactionType === 'payment' && t.accountId === editingAccount.id)
-          .reduce((s, t) => s + (t.amount || 0), 0);
-        const transfersIn = (biz.transactions || [])
-          .filter(t => t.transactionType === 'transfer' && t.toAccountId === editingAccount.id)
-          .reduce((s, t) => s + (t.amount || 0), 0);
-        const transfersOut = (biz.transactions || [])
-          .filter(t => t.transactionType === 'transfer' && t.fromAccountId === editingAccount.id)
-          .reduce((s, t) => s + (t.amount || 0), 0);
-        const newBalance = ob + receiptsTotal - paymentsTotal + transfersIn - transfersOut;
         const updated = {
           ...biz,
           bankAccounts: biz.bankAccounts.map(a =>
             a.id === editingAccount.id
-              ? { ...a, name: accName.trim(), type: accType, openingBalance: ob, balance: newBalance }
+              ? { ...a, name: accName.trim(), type: accType, openingBalance: ob }
               : a
           ),
         };
-        await saveBusiness(updated);
-        setBiz(updated);
+        setBiz(await saveBusiness(updated));
       } else {
         const newAccount = {
           id: generateId(),
@@ -96,8 +83,7 @@ export default function AccountsScreen({ route, navigation }) {
           ...biz,
           bankAccounts: [...accounts, newAccount],
         };
-        await saveBusiness(updated);
-        setBiz(updated);
+        setBiz(await saveBusiness(updated));
       }
       setShowForm(false);
     } catch (e) {
@@ -108,9 +94,13 @@ export default function AccountsScreen({ route, navigation }) {
   };
 
   const handleDelete = () => {
+    if (isInUse(biz, editingAccount.id)) {
+      Alert.alert('Cannot delete', 'This account has transactions. Deleting it would make your reports wrong.');
+      return;
+    }
     Alert.alert(
       'Delete Account',
-      'This will delete the account. Existing transactions will remain.',
+      'This will delete the account.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -120,8 +110,7 @@ export default function AccountsScreen({ route, navigation }) {
               ...biz,
               bankAccounts: biz.bankAccounts.filter(a => a.id !== editingAccount.id),
             };
-            await saveBusiness(updated);
-            setBiz(updated);
+            setBiz(await saveBusiness(updated));
             setShowForm(false);
           },
         },

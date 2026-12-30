@@ -8,46 +8,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { loadBusiness, saveBusiness, generateId } from '../../data/BusinessStore';
+import { getItemLedger } from '../../data/inventoryCost';
+import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
-
-
- // Calculate weighted average cost for this item from its full purchase history
-const getWeightedAvgCost = (item, biz) => {
-  let runningQty   = item.openingStock || 0;
-  let runningValue = runningQty * (item.openingStockRate || item.costPrice || 0);
-
-  // Add all purchase invoices
-  (biz.purchaseInvoices || []).forEach(inv => {
-    (inv.lines || []).forEach(line => {
-      const match =
-        line.description?.toLowerCase().trim() ===
-          item.name?.toLowerCase().trim() ||
-        line.itemId === item.id;
-      if (!match) return;
-      const qty  = parseFloat(line.qty)  || 0;
-      const rate = parseFloat(line.rate) || 0;
-      if (qty <= 0) return;
-      runningQty   += qty;
-      runningValue += qty * rate;
-    });
-  });
-
-  // Add journal inventory cost adjustments (no qty — pure cost additions)
-  (biz.journalEntries || []).forEach(je => {
-    (je.lines || []).forEach(line => {
-      if (line.accountCategory !== 'inventory') return;
-      if (line.accountId !== item.id) return;
-      const qty   = parseFloat(line.qty) || 0;
-      const debit = line.debit || 0;
-      if (qty === 0 && debit > 0) {
-        // Cost adjustment only — adds to value without qty
-        runningValue += debit;
-      }
-    });
-  });
-
-  return runningQty > 0 ? runningValue / runningQty : (item.costPrice || 0);
-};
 
 export default function InventoryWriteOffScreen({ route, navigation }) {
   const businessId = route?.params?.businessId;
@@ -61,7 +24,7 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
   const [selectedItem, setSelectedItem] = useState(null);
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayString());
 
   useFocusEffect(
     useCallback(() => {
@@ -75,14 +38,14 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
 
   const cur = biz?.meta?.currency || 'PKR';
   const writeOffAmount = selectedItem && biz
-  ? (parseFloat(qty) || 0) * getWeightedAvgCost(selectedItem, biz)
+  ? (parseFloat(qty) || 0) * getItemLedger(biz, selectedItem, date).avgCost
   : 0;
 
   const openForm = () => {
     setSelectedItem(null);
     setQty('');
     setReason('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(todayString());
     setShowForm(true);
   };
   
@@ -107,7 +70,7 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
     }
     setSaving(true);
     try {
-      const avgCost = getWeightedAvgCost(selectedItem, biz);
+      const { avgCost } = getItemLedger(biz, selectedItem, date);
       const amount  = Math.round(qtyNum * avgCost * 100) / 100;
       const writeOff = {
          id: generateId(),
@@ -122,36 +85,9 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
       };
 
       const updated = { ...biz };
-      updated.items = biz.items.map(i =>
-        i.id === selectedItem.id
-          ? { ...i, stock: (i.stock || 0) - qtyNum }
-          : i
-      );
       updated.inventoryWriteOffs = [...(biz.inventoryWriteOffs || []), writeOff];
 
-      const expenseAccount = (biz.expenseAccounts || []).find(a => a.code === '7100');
-      const txn = {
-        id: generateId(),
-        transactionType: 'payment',
-        partyType: null,
-        partyId: null,
-        partyName: null,
-        accountId: null,
-        accountName: null,
-        expenseAccountId: expenseAccount?.id || 'exp-13',
-        expenseAccountName: 'Inventory Write-off Loss',
-        linkedInvoiceId: null,
-        amount,
-        date,
-        reference: `Write-off: ${selectedItem.name} x${qtyNum}`,
-        notes: reason.trim(),
-        createdAt: new Date().toISOString(),
-        isWriteOff: true,
-      };
-      updated.transactions = [...(biz.transactions || []), txn];
-
-      await saveBusiness(updated);
-      setBiz(updated);
+      setBiz(await saveBusiness(updated));
       setShowForm(false);
     } catch (e) {
       Alert.alert('Error', 'Could not save write-off.');
@@ -171,19 +107,10 @@ export default function InventoryWriteOffScreen({ route, navigation }) {
           style: 'destructive',
           onPress: async () => {
             const updated = { ...biz };
-            updated.items = biz.items.map(i =>
-              i.id === writeOff.itemId
-                ? { ...i, stock: (i.stock || 0) + writeOff.qty }
-                : i
-            );
             updated.inventoryWriteOffs = biz.inventoryWriteOffs.filter(
               w => w.id !== writeOff.id
             );
-            updated.transactions = (biz.transactions || []).filter(
-              t => !(t.isWriteOff && t.reference?.includes(writeOff.itemName))
-            );
-            await saveBusiness(updated);
-            setBiz(updated);
+            setBiz(await saveBusiness(updated));
           },
         },
       ]
