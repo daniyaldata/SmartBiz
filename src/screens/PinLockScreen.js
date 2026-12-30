@@ -1,126 +1,138 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity,
-  Vibration, Alert,
+  Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Ionicons } from '@expo/vector-icons';
+import { appPin } from '../data/appPin';
+import { PIN_LENGTH } from '../data/pinLock';
 import { colors } from '../theme/colors';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
-export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unlock' }) {
-  // mode: 'unlock' | 'setup' | 'confirm'
+const formatWait = (ms) => {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+// mode 'unlock' asks for the PIN, 'setup' chooses a new one. With onCancel, it
+// can be closed without either.
+export default function PinLockScreen({ mode = 'unlock', title, onUnlock, onSetupComplete, onCancel }) {
   const [pin, setPin] = useState('');
-  const [firstPin, setFirstPin] = useState('');
-  const [currentMode, setCurrentMode] = useState(mode);
+  const [firstPin, setFirstPin] = useState(null); // when setting up, to compare with
   const [error, setError] = useState('');
-  const [shake, setShake] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [waitUntil, setWaitUntil] = useState(0); // after too many wrong tries
+  const [now, setNow] = useState(Date.now());
+  const [phoneLock, setPhoneLock] = useState(LocalAuthentication.SecurityLevel.NONE);
+  const typed = useRef(''); // the same as pin, but never behind when typing fast
+  const busy  = useRef(false);
 
-  useEffect(() => {
-    checkBiometric();
-    if (mode === 'unlock') {
-      tryBiometric();
-    }
-  }, []);
+  const unlocking = mode === 'unlock';
+  const wait = Math.max(0, waitUntil - now);
 
-  const checkBiometric = async () => {
-    const hasHardware = await LocalAuthentication.hasHardwareAsync();
-    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-    setBiometricAvailable(hasHardware && isEnrolled);
+  const showPin = (value) => {
+    typed.current = value;
+    setPin(value);
   };
 
-  const tryBiometric = async () => {
-    try {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!hasHardware || !isEnrolled) return;
+  const startWait = (ms) => {
+    setNow(Date.now());
+    setWaitUntil(Date.now() + ms);
+  };
 
+  // Face ID, fingerprint or the phone's passcode. Also the way in if the PIN
+  // is forgotten.
+  const openWithPhone = async () => {
+    try {
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Unlock SmartBiz',
-        fallbackLabel: 'Use PIN',
+        fallbackLabel: 'Use phone passcode',
         cancelLabel: 'Cancel',
-        disableDeviceFallback: false,
       });
-
-      if (result.success) {
-        onUnlock?.();
-      }
+      if (!result.success) return;
+      await appPin.forgive();
+      onUnlock?.();
     } catch (e) {
-      // Biometric failed silently, fall back to PIN
+      console.log('Phone unlock failed:', e);
     }
   };
 
-  const triggerError = (message) => {
-    setError(message);
-    setShake(true);
+  useEffect(() => {
+    if (!unlocking) return;
+    appPin.getWait().then(startWait).catch(() => {});
+    LocalAuthentication.getEnrolledLevelAsync().then(level => {
+      setPhoneLock(level);
+      if (level > LocalAuthentication.SecurityLevel.SECRET) openWithPhone();
+    }).catch(() => {});
+    // Only when the screen opens
+  }, []);
+
+  useEffect(() => {
+    if (!wait) return undefined;
+    const timer = setTimeout(() => setNow(Date.now()), 500);
+    return () => clearTimeout(timer);
+  }, [wait, now]);
+
+  const refuse = (message) => {
     Vibration.vibrate(400);
-    setTimeout(() => {
-      setShake(false);
-      setPin('');
-    }, 500);
-    setTimeout(() => setError(''), 2000);
+    setError(message);
+    showPin('');
+  };
+
+  const submit = async (entered) => {
+    if (unlocking) {
+      const result = await appPin.check(entered);
+      if (result.ok) {
+        onUnlock?.();
+        return;
+      }
+      startWait(result.wait);
+      const left = result.triesLeft;
+      refuse(left ? `Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left.` : '');
+    } else if (firstPin === null) {
+      setFirstPin(entered);
+      showPin('');
+    } else if (entered === firstPin) {
+      await appPin.set(entered);
+      onSetupComplete?.();
+    } else {
+      setFirstPin(null);
+      refuse('The PINs did not match. Start again.');
+    }
   };
 
   const handleKey = async (key) => {
-    if (key === '') return;
-
+    if (busy.current || wait) return;
+    setError('');
     if (key === '⌫') {
-      setPin(prev => prev.slice(0, -1));
-      setError('');
+      showPin(typed.current.slice(0, -1));
       return;
     }
+    showPin(typed.current + key);
+    if (typed.current.length < PIN_LENGTH) return;
 
-    const newPin = pin + key;
-    setPin(newPin);
-
-    if (newPin.length < 4) return;
-
-    // PIN is now 4 digits — evaluate
-    if (currentMode === 'unlock') {
-      const stored = await SecureStore.getItemAsync('smartbiz_pin');
-      if (newPin === stored) {
-        setPin('');
-        onUnlock?.();
-      } else {
-        triggerError('Incorrect PIN. Try again.');
-      }
-    }
-
-    if (currentMode === 'setup') {
-      setFirstPin(newPin);
-      setPin('');
-      setCurrentMode('confirm');
-      setError('');
-    }
-
-    if (currentMode === 'confirm') {
-      if (newPin === firstPin) {
-        await SecureStore.setItemAsync('smartbiz_pin', newPin);
-        await SecureStore.setItemAsync('smartbiz_pin_enabled', 'true');
-        setPin('');
-        onSetupComplete?.();
-      } else {
-        setFirstPin('');
-        setCurrentMode('setup');
-        triggerError('PINs did not match. Start again.');
-      }
+    busy.current = true;
+    try {
+      await submit(typed.current);
+    } catch (e) {
+      console.log('PIN storage failed:', e);
+      refuse('Something went wrong. Please try again.');
+    } finally {
+      busy.current = false;
     }
   };
 
   const getTitle = () => {
-    if (currentMode === 'setup') return 'Set a 4-digit PIN';
-    if (currentMode === 'confirm') return 'Confirm your PIN';
-    return 'Enter PIN';
+    if (unlocking) return title || 'Enter PIN';
+    return firstPin === null ? 'Set a 4-digit PIN' : 'Confirm your PIN';
   };
 
   const getSubtitle = () => {
-    if (currentMode === 'setup') return 'Choose a PIN to secure SmartBiz';
-    if (currentMode === 'confirm') return 'Enter the same PIN again';
-    return 'SmartBiz is locked';
+    if (wait) return `Too many wrong tries. Try again in ${formatWait(wait)}`;
+    if (unlocking) return onCancel ? 'Enter your current PIN' : 'SmartBiz is locked';
+    return firstPin === null ? 'Choose a PIN to secure SmartBiz' : 'Enter the same PIN again';
   };
 
   return (
@@ -130,7 +142,7 @@ export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unloc
         {/* Icon */}
         <View style={styles.iconWrap}>
           <Ionicons
-            name={currentMode === 'unlock' ? 'lock-closed' : 'shield-checkmark'}
+            name={unlocking ? 'lock-closed' : 'shield-checkmark'}
             size={44}
             color={colors.primary}
           />
@@ -141,7 +153,7 @@ export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unloc
         <Text style={styles.subtitle}>{getSubtitle()}</Text>
 
         {/* PIN dots */}
-        <View style={[styles.dotsRow, shake && styles.dotsShake]}>
+        <View style={styles.dotsRow}>
           {[0, 1, 2, 3].map(i => (
             <View
               key={i}
@@ -158,7 +170,7 @@ export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unloc
         <Text style={styles.errorText}>{error}</Text>
 
         {/* Keypad */}
-        <View style={styles.keypad}>
+        <View style={[styles.keypad, wait > 0 && { opacity: 0.3 }]}>
           {KEYS.map((key, idx) => (
             <TouchableOpacity
               key={idx}
@@ -167,7 +179,8 @@ export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unloc
                 key === '' && styles.keyEmpty,
               ]}
               onPress={() => handleKey(key)}
-              disabled={key === ''}
+              disabled={key === '' || wait > 0}
+              accessibilityLabel={key === '⌫' ? 'Delete' : key}
               activeOpacity={0.7}
             >
               <Text style={[
@@ -180,13 +193,20 @@ export default function PinLockScreen({ onUnlock, onSetupComplete, mode = 'unloc
           ))}
         </View>
 
-        {/* Biometric button (unlock mode only) */}
-        {currentMode === 'unlock' && biometricAvailable && (
-          <TouchableOpacity style={styles.biometricBtn} onPress={tryBiometric}>
-            <Ionicons name="finger-print-outline" size={28} color={colors.primary} />
-            <Text style={styles.biometricText}>Use Face ID / Touch ID</Text>
+        {unlocking && phoneLock > LocalAuthentication.SecurityLevel.NONE ? (
+          <TouchableOpacity style={styles.linkBtn} onPress={openWithPhone}>
+            <Ionicons name="finger-print-outline" size={24} color={colors.primary} />
+            <Text style={styles.linkText}>
+              {phoneLock > LocalAuthentication.SecurityLevel.SECRET
+                ? 'Use Face ID, fingerprint or phone passcode' : 'Use your phone passcode'}
+            </Text>
           </TouchableOpacity>
-        )}
+        ) : null}
+        {onCancel ? (
+          <TouchableOpacity style={styles.linkBtn} onPress={onCancel}>
+            <Text style={styles.linkText}>Cancel</Text>
+          </TouchableOpacity>
+        ) : null}
 
       </View>
     </SafeAreaView>
@@ -230,10 +250,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 20,
     marginBottom: 12,
-  },
-  dotsShake: {
-    // Shake effect via left/right margin pulse — handled by state
-    opacity: 0.5,
   },
   dot: {
     width: 18,
@@ -284,15 +300,15 @@ const styles = StyleSheet.create({
     fontSize: 22,
     color: colors.textSecondary,
   },
-  biometricBtn: {
-    marginTop: 32,
+  linkBtn: {
+    marginTop: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 20,
   },
-  biometricText: {
+  linkText: {
     fontSize: 15,
     color: colors.primary,
     fontWeight: '500',

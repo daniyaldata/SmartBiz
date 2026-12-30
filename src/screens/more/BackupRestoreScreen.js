@@ -9,8 +9,8 @@ import { FormCard, FormScroll, PrimaryButton } from '../../components/FormParts'
 import PasswordSheet from '../../components/PasswordSheet';
 import useRestore from '../../components/useRestore';
 import { loadBusiness } from '../../data/BusinessStore';
-import { encrypt } from '../../data/backupCipher';
-import { getKey, sha256 } from '../../data/backupKey';
+import { backups } from '../../data/backups';
+import { MIN_PASSWORD_LENGTH } from '../../data/backupFile';
 import { todayString } from '../../data/dates';
 import { colors } from '../../theme/colors';
 
@@ -29,8 +29,8 @@ export default function BackupRestoreScreen({ route, navigation }) {
   );
 
   const handleBackup = async (password, again) => {
-    if (password.length < 4) {
-      Alert.alert('Password too short', 'Use at least 4 characters.');
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      Alert.alert('Password too short', `Use at least ${MIN_PASSWORD_LENGTH} characters. A few words together are easy to remember.`);
       return;
     }
     if (password !== again) {
@@ -41,18 +41,9 @@ export default function BackupRestoreScreen({ route, navigation }) {
     setReady(null);
     setSaving(true);
     try {
-      // Empty values are left out to make the file smaller
-      const data = JSON.stringify(biz, (key, value) => (value === null || value === '' ? undefined : value));
-      const payload = JSON.stringify({
-        version: 3,
-        checksum: await sha256(data),
-        data,
-        exportedAt: new Date().toISOString(),
-        businessName: biz.meta?.name || 'Business',
-      });
       const name = `${(biz.meta?.name || 'backup').replace(/[\s\\/:*?"<>|]+/g, '_')}_${todayString()}.smartbiz`;
       const uri  = FileSystem.cacheDirectory + encodeURIComponent(name);
-      await FileSystem.writeAsStringAsync(uri, encrypt(payload, await getKey(password)), { encoding: 'utf8' });
+      await FileSystem.writeAsStringAsync(uri, await backups.make(biz, password), { encoding: 'utf8' });
       setReady({ name, uri });
     } catch (e) {
       Alert.alert('Backup failed', e.message);
@@ -111,7 +102,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
         </FormCard>
         <FormCard
           title="Keep your password safe"
-          hint="Nobody can recover it for you. Keep backup files private too: the password stops people reading them easily, but it isn't bank-level protection."
+          hint="Backups are encrypted, and nobody can open one without its password, including us. Backups made before this version were weaker, so make a new one and delete the old files."
         />
         {busy ? <View><ActivityIndicator color={colors.primary} /></View> : null}
       </FormScroll>
@@ -119,7 +110,7 @@ export default function BackupRestoreScreen({ route, navigation }) {
         <PasswordSheet
           confirm
           title="Choose a backup password"
-          text="You'll need it to restore this backup."
+          text={`At least ${MIN_PASSWORD_LENGTH} characters. You'll need it to restore this backup.`}
           buttonLabel="Make backup"
           icon="cloud-upload-outline"
           onSubmit={handleBackup}
